@@ -419,10 +419,11 @@ def _page(tmp_path, monkeypatch, extra="", catalog=True, text=PAGE_YAML, brands_
     (d / "aaa.local.yaml").write_text(text + extra)
     monkeypatch.setenv("OC_BRAND_DIR", str(d))
     at = AppTest.from_file(PAGE, default_timeout=60)
-    if catalog:   # brand X's products, and brand Y's in the same seasons but S/S 25, so a pick is cleared by a change
+    if catalog:   # brand X's products, and a live one of brand Y's in F/W 26: Y offers S/S 27 too, so only the reset
+        y = base._variant("8", "New Boot 8 in Black", "MEN SHOES BOOTS", "Active", "S99WS0908P0009 900", "BLACK", "41",
+                          "ZXFW26800", "700.00", "700.00", "300.00", True, vendor="Y")   # clears a pick on a brand change
         at.session_state["catalog"] = ("catalog.csv", open(_catalog(tmp_path, vendor="X", extra=[
-            _archived("7", "S/S 25", "ZXSS25700", vendor="X"), _archived("8", "F/W 26", "ZXFW26800", vendor="Y")]),
-            "rb").read())
+            _archived("7", "S/S 25", "ZXSS25700", vendor="X"), y]), "rb").read())
     at.run()
     (box,) = [s for s in at.selectbox if s.label == "Brand"]
     box.select("aaa (on this computer)").run()
