@@ -128,12 +128,21 @@ now off by Colwyn's rule of 2026-11-12.
   gives one colour code many colours sets a higher bar, e.g. `colour_vote_bar: 0.8` (8 of 10): fewer wrong greens,
   more cells left for a person. The bar is above 0.5 (at 0.5 two colours on half the products each would both pass)
   and at most 1; anything else, `80` or `80%` included, is refused when the config loads.
-- Catalog: a Matrixify Products export (CSV, UTF-8) for the brand's vendors, all statuses, with variants,
-  `Variant Cost`, `Variant Inventory Qty`, `Variant Country of Origin` and metafields in `my_fields`, `custom` and
-  `global`. Required columns are `catalog.REQUIRED`, including `custom.product_season` (the rollback restores it)
-  and `Variant Inventory Qty` (the cost restatement counts available units). Make it with the saved Matrixify
-  export preset "OC catalog: Margiela + MM6" (ask Colwyn if it is not there). A missing column fails the load,
-  naming the column and its Matrixify group, and says to make the export again with that preset.
+- Catalog: a Matrixify Products export (CSV, UTF-8) of the whole store, all statuses, with variants,
+  `Variant Cost`, `Variant Inventory Qty`, `Variant Country of Origin`, `Variant HS Code` and the metafields
+  `my_fields.manufacture_code`, `custom.product_season`, `custom.made_in` and `custom.new_sale`. Required columns are
+  `catalog.REQUIRED`, including `custom.product_season` (the rollback restores it) and `Variant Inventory Qty` (the
+  cost restatement counts available units). Make it with the saved Matrixify export preset "OC catalog: whole store"
+  (`catalog.EXPORT_PRESET`; ask Colwyn if it is not there). "OC catalog: Margiela + MM6" (`catalog.BRAND_PRESET`)
+  holds those two vendors only and is faster for them. A missing column fails the load, naming the column and its
+  Matrixify group, and says to make the export again with the whole-store preset.
+- A run reads only its brand config's vendor's products (`catalog.load(path, vendor)`, vendors compared in any case
+  and spacing), so a whole-store export drafts exactly like a brand-only one: another brand's product never matches a
+  code (codes collide across brands), votes on a colour, lends a size run, Type or title, or offers its seasons. Every
+  SKU and handle in the export still counts as taken, so a new SKU or handle is checked against the whole store (with
+  the Margiela + MM6 export, against those two vendors, as before). An export with no live (non-archived) product of
+  the vendor is refused by the draft, Step 2 and the CLI, and the page says so beside the season box: a draft from it
+  would make every line NEW, beside the live products.
 - Brand config: `<brand>.local.yaml`, copied from `brands/example.yaml`. It holds the cost multiplier and past
   PO paths, so it never goes in git. Marais keeps the real ones outside the repo in
   `~/Code/marais/_work/oc-brands/`; point the tool there with `export OC_BRAND_DIR=~/Code/marais/_work/oc-brands`

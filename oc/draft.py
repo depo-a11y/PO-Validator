@@ -12,6 +12,7 @@ always the OC's; a cart wholesale that differs is reported, never used.
 import collections
 
 from .brand import ColourCodeError, code_for, unmapped_colours
+from .catalog import vendor_key
 from . import cartorder, housestyle
 from . import describe
 from .poxlsx import PO_HEADER, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, review_row, col_letter
@@ -45,7 +46,7 @@ def _live_size_names(R, code, vendor):
         sib.append(names)
     counts = collections.Counter()
     for p in R.cat.products.values():
-        if p["status"].upper() != "ARCHIVED" and (p.get("vendor") or "").upper() == (vendor or "").upper():
+        if p["status"].upper() != "ARCHIVED" and vendor_key(p.get("vendor")) == vendor_key(vendor):
             counts.update({v["size"] for v in p["variants"] if v["size"]})
     return sib, counts
 

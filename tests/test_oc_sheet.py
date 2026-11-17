@@ -590,7 +590,7 @@ def test_a_reader_whose_parse_takes_no_brand_config_still_gets_the_path_alone(mo
 # ---- into the draft -------------------------------------------------------------------------------
 def _catalog(tmp_path):
     rows = [base._variant("1", "Old Bag in Black", "MEN BAGS MINI & CROSSBODY", "Active", "ZZ900XX009 0909", "BLACK",
-                          "OS", "ZXSS27900", "900.00", "900.00", "300.00", True)]
+                          "OS", "ZXSS27900", "900.00", "900.00", "300.00", True, vendor="TEST BRAND")]
     p = tmp_path / "catalog.csv"
     with open(p, "w", encoding="utf-8-sig", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=base.CAT_COLS)

@@ -99,7 +99,7 @@ def test_complete_writes_nothing_for_a_config_on_hold(tmp_path):
 
 def _held_yaml(tmp_path):
     cfg = tmp_path / "held.yaml"
-    cfg.write_text("vendor: X\nadapter: otb\noc_label: ZZ\nsku_prefix: {S/S: XS}\ncost_multiplier: 1.5\n"
+    cfg.write_text("vendor: MAISON MARGIELA\nadapter: otb\noc_label: ZZ\nsku_prefix: {S/S: XS}\ncost_multiplier: 1.5\n"
                    f"cost_currency: EUR\nmargin_floor: 2.5\nhold: \"{REASON}\"\n")
     return str(cfg)
 

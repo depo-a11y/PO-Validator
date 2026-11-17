@@ -23,11 +23,11 @@ def _cfg(**kw):
     return dict(base.BRAND, _name="mm", _path="test config", **kw)
 
 
-def _catalog(tmp_path, extra=()):
+def _catalog(tmp_path, extra=(), vendor="MAISON MARGIELA"):
     rows = []
     for i, size in enumerate(["40", "41", "42"]):
         rows.append(base._variant("1", "Replica Sneaker in White", "MEN SHOES SNEAKERS", "Active", "S99WS0001P0001 101",
-                                  "WHITE", size, f"ZXFW26{100 + i}", "800.00", "800.00", "310.00", i == 0))
+                                  "WHITE", size, f"ZXFW26{100 + i}", "800.00", "800.00", "310.00", i == 0, vendor=vendor))
     rows += list(extra)
     p = tmp_path / "catalog.csv"
     with open(p, "w", encoding="utf-8-sig", newline="") as fh:
@@ -221,7 +221,7 @@ def test_finalize_gives_no_zip_for_a_catalog_without_the_season_or_available_col
     z, checks, _ = service.finalize(_full_po(tmp_path), short, _cfg(), when=WHEN)
     assert z is None and [c["Check"] for c in checks] == ["Catalog export has the columns the tool needs"]
     assert f"'{col}' (Matrixify Products export" in checks[0]["Detail"]
-    assert 'with the preset "OC catalog: Margiela + MM6". If that preset is not there, ask Colwyn.' in checks[0]["Detail"]
+    assert 'with the preset "OC catalog: whole store". If that preset is not there, ask Colwyn.' in checks[0]["Detail"]
 
 
 def test_finalize_reports_an_unreadable_po_as_a_fail(tmp_path):

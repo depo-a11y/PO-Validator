@@ -97,6 +97,9 @@ SEASON_HELP = ("Every row of the draft carries this season, re-bought products i
                "as the store writes them, and the two after the newest.")
 NO_SEASONS = ("This catalog export has no season in the store's spelling (S/S 27, F/W 26), so no season can be picked. "
               "Make the export again with the preset.")
+CATALOG_HELP = (f'Made in Matrixify with the export preset "{catm.EXPORT_PRESET}", which holds every brand. For '
+                f'Margiela or MM6, "{catm.BRAND_PRESET}" is faster, if it is in the list. If neither is there, ask '
+                "Colwyn.")
 
 
 # ---- helpers -------------------------------------------------------------------
@@ -142,19 +145,24 @@ def upload_id(v):
     return name, hashlib.md5(data).hexdigest()
 
 
-def catalog_seasons():
-    """The seasons the uploaded catalog offers (catalog.offered_seasons), read once per upload."""
+def catalog_seasons(vendor):
+    """(the seasons the uploaded catalog offers for the brand's vendor (catalog.offered_seasons), why it offers none
+    when it holds no live product of the vendor), read once per upload and vendor. No brand, no seasons."""
     up = S.get("catalog")
-    if not up:
-        return []
-    key = (up[0], hashlib.md5(up[1]).hexdigest())
+    if not up or not vendor:
+        return [], None
+    key = (up[0], hashlib.md5(up[1]).hexdigest(), vendor)
     if S.get("season_opts", (None,))[0] != key:
+        why = None
         try:
-            opts = catm.offered_seasons(catm.live_seasons(up[1].decode("utf-8-sig")))
-        except (UnicodeDecodeError, csv.Error):
+            text = io.TextIOWrapper(io.BytesIO(up[1]), encoding="utf-8-sig", newline="")
+            opts = catm.read(text, vendor).offered_seasons()
+        except catm.VendorError as e:
+            opts, why = [], str(e)
+        except (catm.CatalogError, UnicodeDecodeError, csv.Error):
             opts = []
-        S["season_opts"] = (key, opts)
-    return S["season_opts"][1]
+        S["season_opts"] = (key, opts, why)
+    return S["season_opts"][1:]
 
 
 def save(folder, name, data):
@@ -316,8 +324,7 @@ with col1:
         st.markdown(NOT_LISTED)
 with col2:
     up = st.file_uploader("Catalog export (Matrixify Products CSV)", type=["csv"], key="w_catalog",
-                          help=f'Made in Matrixify with the export preset "{catm.EXPORT_PRESET}". '
-                               "If that preset is not there, ask Colwyn.")
+                          help=CATALOG_HELP)
     if up is not None:
         S["catalog"] = (up.name, up.getvalue())
     elif S.get("catalog"):
@@ -346,10 +353,12 @@ pick_for = (S.get("brand_choice"),
 if S.get("season_for") != pick_for:
     S.pop("w_season", None)   # the box's own state, cleared before it is drawn: it starts empty again
     S["season_for"] = pick_for
-season_opts = catalog_seasons()
+season_opts, no_vendor = catalog_seasons(cfg and cfg["vendor"])
 season = st.selectbox("Season of this order", season_opts, index=None, key="w_season", placeholder="Choose the season",
                       disabled=not season_opts, help=SEASON_HELP)
-if S.get("catalog") and not season_opts:
+if no_vendor:
+    st.error(no_vendor)
+elif cfg and S.get("catalog") and not season_opts:
     st.error(NO_SEASONS)
 if cfg and season:
     cfg = brandm.with_season(cfg, season)   # the run's config: every drafted row and new SKU takes this season

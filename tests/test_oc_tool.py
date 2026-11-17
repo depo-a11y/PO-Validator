@@ -38,7 +38,8 @@ def _variant(pid, title, ptype, status, code, colour, size, sku, price, cmp_, co
               "Variant Price": price, "Variant Compare At Price": cmp_, "Variant Cost": cost,
               "Variant Country of Origin": "IT", "Variant Inventory Qty": "2", "Top Row": "true" if top else ""})
     if top:
-        r.update({"Handle": title.lower().replace(" ", "-"), "Title": title, "Vendor": "MAISON MARGIELA",
+        r.update({"Handle": title.lower().replace(" ", "-"), "Title": title,
+                  "Vendor": kw.get("vendor", "MAISON MARGIELA"),
                   "Type": ptype, "Tags": "MEN, F/W 26", "Status": status, catm.MCODE: code,
                   catm.SEASON: "F/W 26", catm.NEW_SALE: kw.get("new_sale", "NEW"), "Created At": "2025-01-01 10:00:00 +1100",
                   "Body HTML": "<p>Composition: 100% Calf Leather</p>"})
@@ -426,7 +427,7 @@ def test_a_catalog_without_the_season_or_available_column_fails_naming_it_and_it
         catm.load(path)
     msg = str(e.value)
     assert f"missing columns: '{col}' (Matrixify Products export, {group} group)." in msg
-    assert msg.endswith('. Make the export again in Matrixify with the preset "OC catalog: Margiela + MM6". '
+    assert msg.endswith('. Make the export again in Matrixify with the preset "OC catalog: whole store". '
                         "If that preset is not there, ask Colwyn.")
     assert "tick" not in msg
 

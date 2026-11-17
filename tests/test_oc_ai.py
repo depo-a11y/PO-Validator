@@ -157,14 +157,17 @@ def _cfg(**kw):
     return brandm.with_season(brandm.from_mapping(d, "test config", "ex"), d["season"])   # the season picked for the run
 
 
-def _catalog(tmp_path):
-    """No live product: one ARCHIVED product of another style, whose season makes S/S 27 a season to pick."""
+def _catalog(tmp_path, vendor="EXAMPLE ATELIER"):
+    """No live product of the order's styles: one ARCHIVED product of another style, whose season makes S/S 27 a
+    season to pick, and one live keyring of the brand's, so the export holds the brand."""
     p = tmp_path / "catalog.csv"
     with open(p, "w", encoding="utf-8-sig", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=base.CAT_COLS)
         w.writeheader()
         w.writerow(base._variant("9", "Old Boot in Black", "MEN SHOES BOOTS", "Archived", "Q00QQ0000P0000 000", "BLACK",
-                                 "41", "ZXFW26999", "700.00", "700.00", "300.00", True))
+                                 "41", "ZXFW26999", "700.00", "700.00", "300.00", True, vendor=vendor))
+        w.writerow(base._variant("8", "Old Keyring in Black", "MEN ACCESSORIES KEYRINGS", "Active", "Q00QQ0008P0008 000",
+                                 "BLACK", "OS", "ZXFW26998", "70.00", "70.00", "30.00", True, vendor=vendor))
     return str(p)
 
 
@@ -541,7 +544,7 @@ def test_reader_ai_forces_the_ai_reader_for_an_otb_brand(tmp_path, pdf, key, mon
 def test_an_otb_brand_with_no_oc_supplier_cannot_be_read_by_ai(tmp_path, pdf, key):
     cfg = brandm.with_season(brandm.from_mapping(dict(base.BRAND), "test config", "mm"), "S/S 27")
     fake = FakeClient(message(RESPONSE))
-    po, _, checks = service.draft(pdf, _catalog(tmp_path), cfg, reader="ai", ai_factory=fake.factory)
+    po, _, checks = service.draft(pdf, _catalog(tmp_path, cfg["vendor"]), cfg, reader="ai", ai_factory=fake.factory)
     assert po is None and fake.calls == []
     (f,) = service.fails(checks)
     assert f["Check"] == ai.SETUP_CHECK and "oc_supplier" in f["Detail"]
@@ -551,7 +554,8 @@ def test_the_otb_reader_row_is_info_and_no_confirmation_points_at_the_ai_box(tmp
     def parse_checked(path):
         raise otb.GateError(["no order confirmations found"])
     monkeypatch.setattr(service, "adapter", lambda cfg: types.SimpleNamespace(parse_checked=parse_checked))
-    po, _, checks = service.draft("oc.pdf", _catalog(tmp_path), dict(base.BRAND, _name="mm", _path="t"))
+    po, _, checks = service.draft("oc.pdf", _catalog(tmp_path, base.BRAND["vendor"]),
+                                  dict(base.BRAND, _name="mm", _path="t"))
     row = next(c for c in checks if c["Check"] == service.READER_CHECK)
     assert row["Result"] == "INFO" and "no AI was used" in row["Detail"]
     (f,) = service.fails(checks)

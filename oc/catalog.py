@@ -1,6 +1,7 @@
-"""Catalog input: a Matrixify Products export (CSV) for the brand's vendors.
+"""Catalog input: a Matrixify Products export (CSV), of the whole store or of the brand's vendors.
 
-Contract (the colleague runs the saved Matrixify export preset EXPORT_PRESET):
+Contract (the colleague runs the saved Matrixify export preset EXPORT_PRESET, the whole store with no vendor filter;
+BRAND_PRESET holds Maison Margiela and MM6 only, and is faster for them):
 UTF-8 with BOM; one row per variant; `Top Row` = true on a product's first row,
 and product-level fields are filled only there, so they are forward-filled by ID.
 Required columns are listed in REQUIRED, and a missing one fails the load naming
@@ -13,10 +14,14 @@ season from this export and its cost restatement counts available units from it.
 Variant-level metafields are NOT in the export, which is why the MERGE upload
 never emits a variant-metafield column for an existing variant (a blank cell
 clears the field on import).
+
+A run reads only the products of its brand config's vendor (load(path, vendor)), so a whole-store export drafts
+exactly like a brand-only one: another brand's product never matches a code, votes on a colour, lends a size run or
+offers a season. Every SKU and handle in the export still counts as taken, so a new one is checked against them all.
+An export with no live product of the vendor is refused (VendorError): a draft from it would make every line NEW.
 """
 import csv
 import collections
-import io
 import re
 
 from .brand import SEASON as SPELLING
@@ -27,7 +32,9 @@ MADE_IN = "Metafield: custom.made_in [single_line_text_field]"
 SEASON = "Metafield: custom.product_season [single_line_text_field]"
 NEW_SALE = "Metafield: custom.new_sale [single_line_text_field]"
 AVAILABLE = "Variant Inventory Qty"
-EXPORT_PRESET = "OC catalog: Margiela + MM6"
+EXPORT_PRESET = "OC catalog: whole store"
+BRAND_PRESET = "OC catalog: Margiela + MM6"
+VENDOR_CHECK = "Catalog export holds the brand's live products"
 
 # Each required column and the column group of the Matrixify Products export it is ticked in.
 GROUP = {
@@ -50,6 +57,16 @@ class CatalogError(Exception):
     pass
 
 
+class VendorError(CatalogError):
+    pass
+
+
+def vendor_key(vendor):
+    """A Vendor as the catalog compares it: free text in the export and in a brand config, so case and spacing don't
+    count."""
+    return " ".join(str(vendor or "").split()).casefold()
+
+
 def offered_seasons(values):
     """The seasons a run may be picked for, newest first: every custom.product_season value in the store's own
     spelling (S/S 26, F/W 26; not PSSS99 or SS27) among `values`, and the two seasons after the newest of them, so an
@@ -66,21 +83,16 @@ def offered_seasons(values):
     return sorted(have | {s for s in after if SPELLING.fullmatch(s)}, key=key, reverse=True)
 
 
-def live_seasons(text):
-    """The custom.product_season values of a catalog export's text (the page offers seasons before any draft)."""
-    return {r[SEASON] for r in csv.DictReader(io.StringIO(text)) if r.get(SEASON)}
-
-
 class Catalog:
-    def __init__(self, products, path=None):
+    def __init__(self, products, path=None, skus=(), handles=()):
         self.products = products          # id -> product dict (with "variants")
         self.path = path
         self.by_code = collections.defaultdict(list)
         for p in products.values():
             if p["code"]:
                 self.by_code[p["code"]].append(p)
-        self.skus = {v["sku"] for p in products.values() for v in p["variants"] if v["sku"]}
-        self.handles = {p["handle"] for p in products.values()}
+        self.skus = {v["sku"] for p in products.values() for v in p["variants"] if v["sku"]} | set(skus)
+        self.handles = {p["handle"] for p in products.values()} | set(handles)
         self.seasons = {p.get("season") for p in products.values()}
 
     def offered_seasons(self):
@@ -159,26 +171,39 @@ def _size_and_colour(names, values):
     return size, colour
 
 
-def load(path):
+def load(path, vendor=None):
+    """The export at `path`, as read()."""
     with open(path, encoding="utf-8-sig", newline="") as fh:
-        reader = csv.DictReader(fh)
-        missing = [c for c in REQUIRED if c not in (reader.fieldnames or [])]
-        if missing:
-            raise CatalogError(
+        return read(fh, vendor, path)
+
+
+def read(fh, vendor=None, path=None):
+    """A catalog export, read row by row (a whole-store export is never held whole). With `vendor`, a brand config's,
+    only that vendor's products are kept, and every SKU and handle in the export is taken; none of them live is a
+    VendorError."""
+    reader = csv.DictReader(fh)
+    missing = [c for c in REQUIRED if c not in (reader.fieldnames or [])]
+    if missing:
+        raise CatalogError(
                 "catalog export is missing columns: "
                 + "; ".join(f"'{c}' (Matrixify Products export, {GROUP[c]} group)" for c in missing)
                 + f'. Make the export again in Matrixify with the preset "{EXPORT_PRESET}". If that preset is '
                   "not there, ask Colwyn.")
-        rows = list(reader)
-
-    products = {}
+    want = None if vendor is None else vendor_key(vendor)
+    products, mine, skus, handles, held = {}, {}, set(), set(), set()
     cur = {}
-    for r in rows:
+    for r in reader:
         pid = r["ID"].strip()
         if not pid:
             raise CatalogError("catalog row with no product ID")
-        if r.get("Top Row", "").strip().lower() == "true" or pid not in products:
+        skus.add(r["Variant SKU"].strip())
+        if r.get("Top Row", "").strip().lower() == "true" or pid not in mine:
             cur = {k: r.get(k, "") for k in PRODUCT_FIELDS}
+            handles.add(cur["Handle"].strip())
+            mine.setdefault(pid, want is None or vendor_key(cur["Vendor"]) == want)
+            if not mine[pid]:
+                held.add(cur["Vendor"].strip())
+                continue
             p = products.setdefault(pid, dict(
                 id=pid, handle=cur["Handle"].strip(), title=cur["Title"].strip(),
                 vendor=cur["Vendor"].strip(), type=cur["Type"].strip(),
@@ -190,6 +215,8 @@ def load(path):
                 option_names=[cur["Option1 Name"].strip(), cur["Option2 Name"].strip()],
                 created_key=int(re.sub(r"\D", "", (cur.get("Created At") or "")[:19]) or 0),
                 variants=[]))
+        if not mine[pid]:
+            continue
         p = products[pid]
         names = [r["Option1 Name"] or p["option_names"][0], r["Option2 Name"] or p["option_names"][1]]
         size, colour = _size_and_colour(names, [r["Option1 Value"], r["Option2 Value"]])
@@ -207,4 +234,16 @@ def load(path):
         p["colour_family"] = collections.Counter(v["colour"] for v in p["variants"] if v["colour"]).most_common(1)[0][0] \
             if any(v["colour"] for v in p["variants"]) else None
         p["countries"] = collections.Counter(v["country"] for v in p["variants"] if v["country"])
-    return Catalog(products, path)
+    if want is not None and all(p["status"].upper() == "ARCHIVED" for p in products.values()):
+        raise VendorError(no_vendor(vendor, held))
+    return Catalog(products, path, skus - {""}, handles)
+
+
+def no_vendor(vendor, held):
+    """Why an export with no live product of `vendor` is refused, and the export to make instead."""
+    held = sorted(v for v in held if v)
+    return (f"This catalog export holds no live product of {vendor}, the brand picked"
+            + (f" (it holds {', '.join(held[:3])}{' and others' if len(held) > 3 else ''})" if held else "")
+            + ". A draft from it would make every line NEW, beside the brand's live products. Make the export again "
+              f'in Matrixify with the preset "{EXPORT_PRESET}": it holds every brand. If that preset is not there, ask '
+              "Colwyn.")

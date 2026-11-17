@@ -54,8 +54,23 @@ BRAND_YAML = ("vendor: X\nsku_prefix: {S/S: XS}\ncost_multiplier: 1.5\ncost_curr
               "margin_floor: 2.5\n")
 
 
-# A catalog whose products carry F/W 26, so the season box offers S/S 27 (the season is picked on every run).
-CATALOG = ("catalog.csv", b"ID,Metafield: custom.product_season [single_line_text_field]\n1,F/W 26\n", "text/csv")
+def _catalog_csv(vendors):
+    """A catalog export holding one live product of each vendor, in F/W 26."""
+    import csv
+    import test_oc_tool as base
+    out = io.StringIO()
+    w = csv.DictWriter(out, fieldnames=base.CAT_COLS)
+    w.writeheader()
+    for i, vendor in enumerate(vendors, 1):
+        w.writerow(base._variant(str(i), f"Tee {i} in Black", "MEN CLOTHING T-SHIRTS SHORT SLEEVE", "Active",
+                                 f"S99WT000{i}P0001 900", "BLACK", "M", f"ZXFW26{500 + i}", "300.00", "300.00", "60.00",
+                                 True, vendor=vendor))
+    return out.getvalue().encode("utf-8-sig")
+
+
+# A catalog whose products, one of each brand the tests pick, carry F/W 26, so the season box offers S/S 27 (the season
+# is picked on every run).
+CATALOG = ("catalog.csv", _catalog_csv(["X", "FIRST", "SECOND", "THIRD", "LAST", "UPLOADED"]), "text/csv")
 
 
 def pick_season(at, season="S/S 27"):

@@ -184,7 +184,7 @@ def _thug_invoice(tmp_path):
     import test_oc_thugclub as tt
     import thug_synth
     pdf = thug_synth.portrait_pdf(str(tmp_path / "invoice.pdf"), title="COMMERCIAL INVOICE")
-    return pdf, tt.BRAND, service.draft(pdf, ts._catalog(tmp_path), tt.BRAND)
+    return pdf, tt.BRAND, service.draft(pdf, ts._catalog(tmp_path, vendor=tt.BRAND["vendor"]), tt.BRAND)
 
 
 AI_ADVICE = ["Tick the AI box", "Use AI to read the PDF", "Try the AI option", "Switch the reader to AI",

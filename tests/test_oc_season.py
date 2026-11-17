@@ -40,17 +40,18 @@ def _docs(women=False):
     return d
 
 
-def _catalog(tmp_path, seasons=None, extra=()):
+def _catalog(tmp_path, seasons=None, extra=(), vendor="MAISON MARGIELA", name="catalog.csv"):
     rows = []
     for i, size in enumerate(["40", "41", "42"]):
         rows.append(base._variant("1", "Replica Sneaker in White", "MEN SHOES SNEAKERS", "Active", "S99WS0001P0001 101",
-                                  "WHITE", size, f"ZXFW26{100 + i}", "800.00", "800.00", "310.00", i == 0))
+                                  "WHITE", size, f"ZXFW26{100 + i}", "800.00", "800.00", "310.00", i == 0,
+                                  vendor=vendor))
     for r in extra:
         rows.append(r)
     if seasons:
         for r, s in zip([r for r in rows if r["Top Row"] == "true"], seasons):
             r[catm.SEASON] = s
-    p = tmp_path / "catalog.csv"
+    p = tmp_path / name
     with open(p, "w", encoding="utf-8-sig", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=base.CAT_COLS)
         w.writeheader()
@@ -58,9 +59,9 @@ def _catalog(tmp_path, seasons=None, extra=()):
     return str(p)
 
 
-def _archived(pid, season, sku):
+def _archived(pid, season, sku, vendor="MAISON MARGIELA"):
     r = base._variant(pid, f"Old Boot {pid} in Black", "MEN SHOES BOOTS", "Archived", f"S99WS09{pid}P0009 900",
-                      "BLACK", "41", sku, "700.00", "700.00", "300.00", True)
+                      "BLACK", "41", sku, "700.00", "700.00", "300.00", True, vendor=vendor)
     r[catm.SEASON] = season
     return r
 
@@ -166,8 +167,8 @@ def test_the_seasons_offered_are_the_live_ones_and_the_two_after_the_newest_newe
 def test_the_seasons_a_catalog_offers_come_from_its_season_column(tmp_path):
     p = _catalog(tmp_path, extra=[_archived("7", "S/S 25", "ZXSS25700")])
     assert catm.load(p).offered_seasons() == ["F/W 27", "S/S 27", "F/W 26", "S/S 25"]
-    with open(p, encoding="utf-8-sig") as fh:
-        assert catm.offered_seasons(catm.live_seasons(fh.read())) == ["F/W 27", "S/S 27", "F/W 26", "S/S 25"]
+    with open(p, encoding="utf-8-sig", newline="") as fh:
+        assert catm.read(fh, "MAISON MARGIELA").offered_seasons() == ["F/W 27", "S/S 27", "F/W 26", "S/S 25"]
 
 
 # ---- the draft --------------------------------------------------------------------------------------------------
@@ -418,9 +419,10 @@ def _page(tmp_path, monkeypatch, extra="", catalog=True, text=PAGE_YAML, brands_
     (d / "aaa.local.yaml").write_text(text + extra)
     monkeypatch.setenv("OC_BRAND_DIR", str(d))
     at = AppTest.from_file(PAGE, default_timeout=60)
-    if catalog:
-        at.session_state["catalog"] = ("catalog.csv", open(_catalog(tmp_path, extra=[
-            _archived("7", "S/S 25", "ZXSS25700")]), "rb").read())
+    if catalog:   # brand X's products, and brand Y's in the same seasons but S/S 25, so a pick is cleared by a change
+        at.session_state["catalog"] = ("catalog.csv", open(_catalog(tmp_path, vendor="X", extra=[
+            _archived("7", "S/S 25", "ZXSS25700", vendor="X"), _archived("8", "F/W 26", "ZXFW26800", vendor="Y")]),
+            "rb").read())
     at.run()
     (box,) = [s for s in at.selectbox if s.label == "Brand"]
     box.select("aaa (on this computer)").run()
@@ -473,7 +475,11 @@ def test_a_season_whose_half_has_no_prefix_is_an_error_on_the_page(tmp_path, mon
 
 
 # ---- a pick belongs to one brand, catalog and order (review 2026-11-16-buyer-9 F1) -----------------------------------
-OTHER_CATALOG = ("other.csv", b"ID,Metafield: custom.product_season [single_line_text_field]\n1,F/W 26\n2,S/S 26\n")
+def _other_catalog(tmp_path):
+    """Brand X's products again, in F/W 26 and S/S 26: it offers S/S 27 too, so only the change clears the pick."""
+    p = _catalog(tmp_path, seasons=["F/W 26", "S/S 26"], vendor="X", name="other.csv",
+                 extra=[_archived("6", "S/S 26", "ZXSS26600", vendor="X")])
+    return "other.csv", open(p, "rb").read()
 
 
 def _picked(tmp_path, monkeypatch, extra_brand=None):
@@ -520,7 +526,7 @@ def test_a_new_brand_file_clears_the_season(tmp_path, monkeypatch):
 
 def test_a_new_catalog_clears_the_season(tmp_path, monkeypatch):
     at = _picked(tmp_path, monkeypatch)
-    at.file_uploader(key="w_catalog").set_value(OTHER_CATALOG + ("text/csv",)).run()
+    at.file_uploader(key="w_catalog").set_value(_other_catalog(tmp_path) + ("text/csv",)).run()
     _cleared(at)
 
 

@@ -48,7 +48,10 @@ def _common(args):
             b = brandm.with_season(b, args.season)
         except brandm.BrandError as e:
             raise SystemExit(f"--season: {e}")
-    cat = catm.load(args.catalog)
+    try:
+        cat = catm.load(args.catalog, b["vendor"])
+    except catm.CatalogError as e:
+        raise SystemExit(f"--catalog: {e}")
     if args.cmd in ("draft", "complete"):
         bad = service.season_rows(b, cat)
         if bad:

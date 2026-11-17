@@ -26,9 +26,9 @@ LAYOUT_WORDS = {"otb": "Maison Margiela, MM6", "admilano": "AD Milano", "adidas"
                 "sportlux": "Sportlux"}
 
 
-def _catalog(tmp_path):
+def _catalog(tmp_path, vendor="MAISON MARGIELA"):
     rows = [base._variant("1", "Replica Sneaker in White", "MEN SHOES SNEAKERS", "Active", "S99WS0001P0001 101",
-                          "WHITE", s, f"ZXFW26{100 + i}", "800.00", "800.00", "310.00", i == 0)
+                          "WHITE", s, f"ZXFW26{100 + i}", "800.00", "800.00", "310.00", i == 0, vendor=vendor)
             for i, s in enumerate(["40", "41", "42"])]
     return base._write_catalog(tmp_path / "catalog.csv", rows, base.CAT_COLS)
 
@@ -128,7 +128,7 @@ def test_a_real_usd_layout_is_refused_for_a_eur_brand(tmp_path):
 
 def test_a_usd_draft_writes_and_words_every_amount_in_usd(tmp_path, monkeypatch):
     _stub(monkeypatch, _usd_docs())
-    po, review, checks = service.draft("oc.pdf", _catalog(tmp_path), USD)
+    po, review, checks = service.draft("oc.pdf", _catalog(tmp_path, USD["vendor"]), USD)
     assert po is not None
     cp = review[review["Column"] == poxlsx.COST_PRICE]
     assert set(cp["Value"]) == {"USD 200"}
@@ -246,7 +246,7 @@ def _fraction_docs():
 
 def test_a_wholesale_in_fractions_of_a_cent_drafts_although_each_row_rounds_to_the_cent(tmp_path, monkeypatch):
     _stub(monkeypatch, _fraction_docs())   # six rows of 66.01 = 396.06 against the OC's 396.03
-    po, _, checks = service.draft("oc.pdf", _catalog(tmp_path), USD)
+    po, _, checks = service.draft("oc.pdf", _catalog(tmp_path, USD["vendor"]), USD)
     by = {c["Check"]: c for c in checks}
     assert by["PO Order Qty and Total Order equal the OC"] == dict(
         Check="PO Order Qty and Total Order equal the OC", Result="PASS",
@@ -263,7 +263,8 @@ def test_po_money_matches_the_oc_within_a_cent_in_its_own_unit(value, ok):
 
 def test_a_live_variant_whose_sku_carries_the_season_prefix_is_not_a_new_sku(tmp_path, monkeypatch):
     _stub(monkeypatch, _usd_docs())
-    _, _, checks = service.draft("oc.pdf", _catalog(tmp_path), dict(USD, sku_prefix={"F/W": "ZXFW"}, season="F/W 26"))
+    _, _, checks = service.draft("oc.pdf", _catalog(tmp_path, USD["vendor"]),
+                                 dict(USD, sku_prefix={"F/W": "ZXFW"}, season="F/W 26"))
     (c,) = [c for c in checks if c["Check"].startswith("SKUs unique in the sheet")]
     assert (c["Result"], c["Detail"]) == ("PASS", "4 new SKUs (ZXFW26103..ZXFW26106); 0 duplicated"), c
 
@@ -322,7 +323,7 @@ def test_a_new_size_outside_a_live_product_s_size_system_is_amber_and_warned(tmp
     docs[0].update(total_qty=2, net=400.0, lines=[dict(docs[0]["lines"][0], sizes={"41": 1, new: 1}, qty=2,
                                                       line_value=400.0)])
     _stub(monkeypatch, docs)
-    po, review, checks = service.draft("oc.pdf", _catalog(tmp_path), USD)
+    po, review, checks = service.draft("oc.pdf", _catalog(tmp_path, USD["vendor"]), USD)
     warn = [c for c in checks if c["Check"] == "New sizes on live products stay in their size run"]
     cell = review[(review["Column"] == "Option2 Value") & (review["Value"] == new)]
     if warned:
@@ -348,7 +349,7 @@ def _two_orders(price_b):
 
 def test_two_orders_of_one_code_at_one_price_draft_as_one_product(tmp_path, monkeypatch):
     _stub(monkeypatch, _two_orders(200.0))
-    po, review, checks = service.draft("oc.pdf", _catalog(tmp_path), USD)
+    po, review, checks = service.draft("oc.pdf", _catalog(tmp_path, USD["vendor"]), USD)
     by = {c["Check"]: c for c in checks}
     assert by["One product per code: lines of one code at one price merged"]["Detail"] == \
         "S99WS0001P0001 101: ORD-A line 1 + ORD-B line 7"
@@ -361,7 +362,7 @@ def test_two_orders_of_one_code_at_one_price_draft_as_one_product(tmp_path, monk
 
 def test_two_orders_of_one_code_at_two_prices_stay_apart_and_refuse(tmp_path, monkeypatch):
     _stub(monkeypatch, _two_orders(210.0))
-    po, _, checks = service.draft("oc.pdf", _catalog(tmp_path), USD)
+    po, _, checks = service.draft("oc.pdf", _catalog(tmp_path, USD["vendor"]), USD)
     by = {c["Check"]: c for c in checks}
     assert by["Each join key on one OC line"]["Result"] == "WARN"
     assert by["SKUs unique in the sheet (new ones skip the catalog's; finalize checks them against the store again)"][
@@ -372,7 +373,7 @@ def test_a_men_s_and_a_women_s_order_of_one_code_stay_apart(tmp_path, monkeypatc
     docs = _two_orders(200.0)
     docs[1]["gender"] = "WOMEN"
     _stub(monkeypatch, docs)
-    po, _, checks = service.draft("oc.pdf", _catalog(tmp_path), USD)
+    po, _, checks = service.draft("oc.pdf", _catalog(tmp_path, USD["vendor"]), USD)
     by = {c["Check"]: c for c in checks}
     assert "One product per code: lines of one code at one price merged" not in by
     assert by["Each join key on one OC line"]["Result"] == "WARN" and po is None

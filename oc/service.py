@@ -547,7 +547,9 @@ def draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, 
         return None, empty, [_check(HISTORY_CHECK, "FAIL", f"could not read a past PO: {type(e).__name__}: {e}")]
     pre = [_history_detail(hcheck, hist)]
     try:
-        cat = catm.load(catalog_path)
+        cat = catm.load(catalog_path, brand_cfg["vendor"])
+    except catm.VendorError as e:
+        return None, empty, pre + [_check(catm.VENDOR_CHECK, "FAIL", str(e))]
     except catm.CatalogError as e:
         return None, empty, pre + [_check("Catalog export has the columns the tool needs", "FAIL", str(e))]
     except (UnicodeDecodeError, csv.Error) as e:
@@ -628,7 +630,9 @@ def finalize(po_path, catalog_path, brand_cfg, when=None, vendors=None):
     prefix = run_prefix(po_path, brand_cfg, when)
     with tempfile.TemporaryDirectory(prefix="oc-finalize-") as tmp:
         try:
-            cat = catm.load(catalog_path)
+            cat = catm.load(catalog_path, brand_cfg["vendor"])
+        except catm.VendorError as e:
+            return None, [_check(catm.VENDOR_CHECK, "FAIL", str(e))], pd.DataFrame()
         except catm.CatalogError as e:
             return None, [_check("Catalog export has the columns the tool needs", "FAIL", str(e))], pd.DataFrame()
         try:
