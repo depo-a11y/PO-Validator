@@ -229,6 +229,16 @@ def test_the_cli_refuses_an_export_without_the_brand(tmp_path, oc_stub, cmd):
     assert oc_stub == []
 
 
+def test_the_cli_says_an_export_misses_columns_and_does_not_crash(tmp_path, oc_stub):
+    rows = list(csv.DictReader(open(_whole_store(tmp_path), encoding="utf-8-sig")))
+    short = base._write_catalog(tmp_path / "short.csv", rows, [c for c in base.CAT_COLS if c != catm.SEASON])
+    with pytest.raises(SystemExit) as e:
+        cli.main(["draft", "--oc", "oc.pdf", "--season", "F/W 99", "--out", "d.xlsx", "--catalog", short, "--brand",
+                  "zz", "--brand-config", _cli_cfg(tmp_path)])
+    assert str(e.value).startswith(f"--catalog: catalog export is missing columns: '{catm.SEASON}' (Matrixify")
+    assert oc_stub == []
+
+
 def test_the_cli_drafts_the_brand_from_a_whole_store_export(tmp_path, oc_stub):
     out = tmp_path / "d.xlsx"
     cli.main(["draft", "--oc", "oc.pdf", "--season", "F/W 99", "--out", str(out), "--catalog", _whole_store(tmp_path),
