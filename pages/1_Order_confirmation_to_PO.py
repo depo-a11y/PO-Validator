@@ -97,9 +97,9 @@ SEASON_HELP = ("Every row of the draft carries this season, re-bought products i
                "as the store writes them, and the two after the newest.")
 NO_SEASONS = ("This catalog export has no season in the store's spelling (S/S 27, F/W 26), so no season can be picked. "
               "Make the export again with the preset.")
-CATALOG_HELP = (f'Made in Matrixify with the export preset "{catm.EXPORT_PRESET}", which holds every brand. For '
-                f'Margiela or MM6, "{catm.BRAND_PRESET}" is faster, if it is in the list. If neither is there, ask '
-                "Colwyn.")
+CATALOG_HELP = (f'This morning\'s "{catm.EXPORT_PRESET}" export from Matrixify\'s All Jobs: it runs every night and '
+                "holds every brand. Make a fresh one (about 90 minutes) only after an import today. For Margiela or "
+                f'MM6, "{catm.BRAND_PRESET}" is faster, if it is in the list. If neither is there, ask Colwyn.')
 
 
 # ---- helpers -------------------------------------------------------------------

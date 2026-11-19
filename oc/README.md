@@ -132,10 +132,12 @@ now off by Colwyn's rule of 2026-11-12.
   `Variant Cost`, `Variant Inventory Qty`, `Variant Country of Origin`, `Variant HS Code` and the metafields
   `my_fields.manufacture_code`, `custom.product_season`, `custom.made_in` and `custom.new_sale`. Required columns are
   `catalog.REQUIRED`, including `custom.product_season` (the rollback restores it) and `Variant Inventory Qty` (the
-  cost restatement counts available units). Make it with the saved Matrixify export preset "OC catalog: whole store"
-  (`catalog.EXPORT_PRESET`; ask Colwyn if it is not there). "OC catalog: Margiela + MM6" (`catalog.BRAND_PRESET`)
-  holds those two vendors only and is faster for them. A missing column fails the load, naming the column and its
-  Matrixify group, and says to make the export again with the whole-store preset.
+  cost restatement counts available units). Matrixify runs the saved export preset "OC catalog: whole store"
+  (`catalog.EXPORT_PRESET`) every night; the colleague uses that morning's file from Matrixify's All Jobs and makes a
+  fresh one (about 90 minutes) only after a same-day import (Colwyn sets up the preset and its schedule: register row
+  `oc-tool-whole-store-catalog-preset`). "OC catalog: Margiela + MM6" (`catalog.BRAND_PRESET`) holds those two vendors
+  only and is faster for them. A missing column fails the load, naming the column and its Matrixify group, and says to
+  make the export again with the whole-store preset.
 - A run reads only its brand config's vendor's products (`catalog.load(path, vendor)`, vendors compared in any case
   and spacing), so a whole-store export drafts exactly like a brand-only one: another brand's product never matches a
   code (codes collide across brands), votes on a colour, lends a size run, Type or title, or offers its seasons. Every

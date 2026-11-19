@@ -167,9 +167,9 @@ def test_step_2_finds_a_new_sku_or_handle_another_vendor_holds(tmp_path):
 
 # ---- no live product of the brand: refused, saying what to export ----------------------------------------------------
 def _refusal(vendor, held=""):
-    return (f"This catalog export holds no live product of {vendor}, the brand picked{held}. A draft from it would make "
-            "every line NEW, beside the brand's live products. Make the export again in Matrixify with the preset "
-            f'"{WHOLE_STORE_ONLY}": it holds every brand. If that preset is not there, ask Colwyn.')
+    return (f"This catalog export holds no live product of {vendor}, the brand picked{held}. A draft from it would "
+            f'make every line NEW, beside the brand\'s live products. Use this morning\'s "{WHOLE_STORE_ONLY}" export '
+            "from Matrixify's All Jobs: it runs every night and holds every brand. If it is not there, ask Colwyn.")
 
 
 def _other_brands(tmp_path):
@@ -330,5 +330,6 @@ def test_the_page_says_when_the_export_holds_no_live_product_of_the_brand(tmp_pa
 def test_the_catalog_box_names_the_whole_store_preset(tmp_path, monkeypatch):
     at = _page(tmp_path, monkeypatch, _whole_store(tmp_path))
     assert at.file_uploader(key="w_catalog").proto.help == (
-        'Made in Matrixify with the export preset "OC catalog: whole store", which holds every brand. For Margiela or '
-        'MM6, "OC catalog: Margiela + MM6" is faster, if it is in the list. If neither is there, ask Colwyn.')
+        'This morning\'s "OC catalog: whole store" export from Matrixify\'s All Jobs: it runs every night and holds '
+        "every brand. Make a fresh one (about 90 minutes) only after an import today. For Margiela or MM6, "
+        '"OC catalog: Margiela + MM6" is faster, if it is in the list. If neither is there, ask Colwyn.')

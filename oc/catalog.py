@@ -1,7 +1,8 @@
 """Catalog input: a Matrixify Products export (CSV), of the whole store or of the brand's vendors.
 
-Contract (the colleague runs the saved Matrixify export preset EXPORT_PRESET, the whole store with no vendor filter;
-BRAND_PRESET holds Maison Margiela and MM6 only, and is faster for them):
+Contract (Matrixify runs the saved export preset EXPORT_PRESET, the whole store with no vendor filter, every night;
+the colleague uses that morning's file and makes a fresh one only after a same-day import. BRAND_PRESET holds Maison
+Margiela and MM6 only, and is faster for them):
 UTF-8 with BOM; one row per variant; `Top Row` = true on a product's first row,
 and product-level fields are filled only there, so they are forward-filled by ID.
 Required columns are listed in REQUIRED, and a missing one fails the load naming
@@ -32,7 +33,7 @@ MADE_IN = "Metafield: custom.made_in [single_line_text_field]"
 SEASON = "Metafield: custom.product_season [single_line_text_field]"
 NEW_SALE = "Metafield: custom.new_sale [single_line_text_field]"
 AVAILABLE = "Variant Inventory Qty"
-EXPORT_PRESET = "OC catalog: whole store"
+EXPORT_PRESET = "OC catalog: whole store"   # every brand; Matrixify runs it every night
 BRAND_PRESET = "OC catalog: Margiela + MM6"
 VENDOR_CHECK = "Catalog export holds the brand's live products"
 
@@ -244,6 +245,6 @@ def no_vendor(vendor, held):
     held = sorted(v for v in held if v)
     return (f"This catalog export holds no live product of {vendor}, the brand picked"
             + (f" (it holds {', '.join(held[:3])}{' and others' if len(held) > 3 else ''})" if held else "")
-            + ". A draft from it would make every line NEW, beside the brand's live products. Make the export again "
-              f'in Matrixify with the preset "{EXPORT_PRESET}": it holds every brand. If that preset is not there, ask '
-              "Colwyn.")
+            + ". A draft from it would make every line NEW, beside the brand's live products. Use this morning's "
+              f'"{EXPORT_PRESET}" export from Matrixify\'s All Jobs: it runs every night and holds every brand. If it '
+              "is not there, ask Colwyn.")
