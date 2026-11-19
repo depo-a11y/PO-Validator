@@ -2003,6 +2003,13 @@ MUTANTS += [   # slice 2d: one whole-store catalog export for every brand, read 
 ]
 
 
+MUTANTS += [   # slice 2c follow-up (review of 221ed3d, its mutant Y1): the cart colour name in the cross tier
+    ("oc/resolve.py", """Color Description '{row['colour']}'") + (\n                f"; {refused}" if refused else "")""",
+     """Color Description '{row['colour']}'") + (\n                f"; {refused}" if refused and how == "same fabric+colour" """
+     """else "")""", "colour name: a cart name notes the bar's refusal only in the same-fabric tier (review Y1)"),
+]
+
+
 # ---- JOOR order print reader (oc/adapters/joor.py) ----
 J = "oc/adapters/joor.py"
 MUTANTS += [

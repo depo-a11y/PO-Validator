@@ -408,6 +408,18 @@ def test_a_cart_colour_name_says_when_the_brands_bar_refused_its_same_fabric(tmp
     assert R.colour_name(code) == (agrees if bar is None else refused)
 
 
+@pytest.mark.parametrize("bar", [None, 0.8])
+def test_a_cart_colour_name_says_when_the_brands_bar_refused_the_same_colour_code(tmp_path, bar):
+    """The cross tier, where a join_key with no fabric ("{style} {colour}", Loewe's shape) always votes: the cart's
+    Color Description names the bar's refusal there too (review of 221ed3d, mutant Y1)."""
+    code = "ZXSA00001 001"
+    R = _with_cart(tmp_path, code, _shared(7, navy=3), None, **({} if bar is None else {"colour_vote_bar": bar}))
+    cart = "cart.xlsx row 7: Color Description 'Black'"
+    assert R.colour_name(code) == ("Black", "cart", cart if bar is None else (
+        f"{cart}; same colour code 001 titled 'Black' on 7 of 10 product(s), below the 80% this brand's colour vote "
+        "needs"))
+
+
 @pytest.mark.parametrize("tier", ["same colour code", "same fabric+colour"])
 @pytest.mark.parametrize("bar", [None, 0.8])
 def test_a_cart_colour_family_says_when_the_brands_bar_refused_the_catalog(tmp_path, tier, bar):
