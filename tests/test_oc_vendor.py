@@ -358,6 +358,25 @@ def test_the_page_says_when_the_export_holds_no_live_product_of_the_brand(tmp_pa
     assert build.disabled
 
 
+@pytest.mark.parametrize("missing", [catm.AVAILABLE, "Variant Cost", catm.SEASON])
+def test_the_season_box_names_a_missing_column_unless_it_is_the_season(tmp_path, monkeypatch, missing):
+    """Review 2026-11-20-buyer-4 F5: the season box reads the export through the loader, so an export that misses a
+    column the draft needs offers no season; the page says which column and its Matrixify group, as the draft did.
+    An export with no season column is the no-season case, said as before."""
+    rows = list(csv.DictReader(open(_whole_store(tmp_path), encoding="utf-8-sig")))
+    short = base._write_catalog(tmp_path / "short.csv", rows, [c for c in base.CAT_COLS if c != missing])
+    with pytest.raises(catm.CatalogError) as e:
+        catm.load(short, BRAND)
+    at = _page(tmp_path, monkeypatch, short)
+    season = _pick(at, "zz")
+    errors = [x.value for x in at.error]
+    assert season.options == [] and season.disabled
+    if missing == catm.SEASON:
+        assert len(errors) == 1 and errors[0].startswith("This catalog export has no season in the store's spelling")
+    else:
+        assert errors == [str(e.value)] and f"'{missing}' (Matrixify Products export, " in errors[0]
+
+
 def test_the_catalog_box_names_the_whole_store_preset(tmp_path, monkeypatch):
     at = _page(tmp_path, monkeypatch, _whole_store(tmp_path))
     assert at.file_uploader(key="w_catalog").proto.help == (

@@ -145,9 +145,17 @@ def upload_id(v):
     return name, hashlib.md5(data).hexdigest()
 
 
+def load_problem(e):
+    """The loader's own words for an export the season box could not read, when they say what to fix: a missing column
+    named with its Matrixify group, or a row with no product ID. None for an export with no season column (NO_SEASONS
+    says it) or one that is not UTF-8 text."""
+    return str(e) if isinstance(e, catm.CatalogError) and f"'{catm.SEASON}'" not in str(e) else None
+
+
 def catalog_seasons(vendor):
-    """(the seasons the uploaded catalog offers for the brand's vendor (catalog.offered_seasons), why it offers none
-    when it holds no live product of the vendor), read once per upload and vendor. No brand, no seasons."""
+    """(the seasons the uploaded catalog offers for the brand's vendor (catalog.offered_seasons), why it offers none:
+    it holds no live product of the vendor, or it misses a column the draft needs), read once per upload and vendor.
+    No brand, no seasons."""
     up = S.get("catalog")
     if not up or not vendor:
         return [], None
@@ -161,6 +169,7 @@ def catalog_seasons(vendor):
             opts, why = [], str(e)
         except (catm.CatalogError, UnicodeDecodeError, csv.Error):
             opts = []
+            why = load_problem(sys.exc_info()[1])   # a missing column names itself and its group, as the draft would
         S["season_opts"] = (key, opts, why)
     return S["season_opts"][1:]
 

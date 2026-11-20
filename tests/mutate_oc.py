@@ -2023,6 +2023,16 @@ MUTANTS += [   # review 2026-11-20-buyer-4 (slice 2d, b5c4ae6)
     ("oc/catalog.py", '    if want is not None and all(p["status"].upper() == "ARCHIVED" for p in products.values()):',
      '    if want is not None and all(p["status"].upper() != "ACTIVE" for p in products.values()):',
      "vendor: a vendor with Draft products only refused, as if none were live (2026-11-20-buyer-4 F4)"),
+    ("pages/1_Order_confirmation_to_PO.py", "            why = load_problem(sys.exc_info()[1])", "            why = None",
+     "page: an export missing a column said to have no season (2026-11-20-buyer-4 F5)"),
+    ("pages/1_Order_confirmation_to_PO.py",
+     """    return str(e) if isinstance(e, catm.CatalogError) and f"'{catm.SEASON}'" not in str(e) else None""",
+     "    return str(e) if isinstance(e, catm.CatalogError) else None",
+     "page: an export with no season column named by the loader, not said to have no season (2026-11-20-buyer-4 F5)"),
+    ("pages/1_Order_confirmation_to_PO.py",
+     """    return str(e) if isinstance(e, catm.CatalogError) and f"'{catm.SEASON}'" not in str(e) else None""",
+     """    return str(e) if f"'{catm.SEASON}'" not in str(e) else None""",
+     "page: an export that is no text shows a decoding error, not that it has no season (2026-11-20-buyer-4 F5)"),
 ]
 
 
