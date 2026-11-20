@@ -2020,6 +2020,9 @@ MUTANTS += [   # review 2026-11-20-buyer-4 (slice 2d, b5c4ae6)
     ("oc/catalog.py", '            mine.setdefault(pid, want is None or vendor_key(cur["Vendor"]) == want)',
      '            mine.setdefault(pid, want is None or vendor_key(cur["Vendor"]) in want)',
      "vendor: a vendor whose name is inside the brand's read as the brand's (2026-11-20-buyer-4 F3)"),
+    ("oc/catalog.py", '    if want is not None and all(p["status"].upper() == "ARCHIVED" for p in products.values()):',
+     '    if want is not None and all(p["status"].upper() != "ACTIVE" for p in products.values()):',
+     "vendor: a vendor with Draft products only refused, as if none were live (2026-11-20-buyer-4 F4)"),
 ]
 
 

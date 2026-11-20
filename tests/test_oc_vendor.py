@@ -182,6 +182,20 @@ def test_a_vendor_whose_name_another_contains_reads_only_its_own_products(tmp_pa
     assert sorted(catm.load(_nested(tmp_path), vendor).products) == want
 
 
+# ---- live means not archived: a vendor with Draft products only is the brand's (review 2026-11-20-buyer-4 F4) -----
+def test_a_vendor_with_draft_products_only_is_live_and_one_with_archived_products_only_is_not(tmp_path):
+    """A first-season brand whose products were imported as Draft still drafts; one with only archived products does
+    not."""
+    rows = (_product("81", "Draft Coat in Black", "S99WZ0081P0008 900", "BLACK", ["48"], ["ZQFW98801"], "F/W 98",
+                     vendor="ZQ DRAFTS", status="Draft")
+            + _product("82", "Old Coat in Black", "S99WZ0082P0008 900", "BLACK", ["48"], ["ZQFW98802"], "F/W 98",
+                       vendor="ZQ ARCHIVE", status="Archived"))
+    path = _write(tmp_path, "draft.csv", rows)
+    assert sorted(catm.load(path, "ZQ DRAFTS").products) == ["81"]
+    with pytest.raises(catm.VendorError):
+        catm.load(path, "ZQ ARCHIVE")
+
+
 # ---- no live product of the brand: refused, saying what to export ----------------------------------------------------
 def _refusal(vendor, held=""):
     return (f"This catalog export holds no live product of {vendor}, the brand picked{held}. A draft from it would "
