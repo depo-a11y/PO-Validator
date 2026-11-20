@@ -2010,6 +2010,19 @@ MUTANTS += [   # slice 2c follow-up (review of 221ed3d, its mutant Y1): the cart
 ]
 
 
+MUTANTS += [   # review 2026-11-20-buyer-4 (slice 2d, b5c4ae6)
+    ("oc/catalog.py", '            mine.setdefault(pid, want is None or vendor_key(cur["Vendor"]) == want)',
+     '            mine.setdefault(pid, want is None or vendor_key(cur["Vendor"]).startswith(want))',
+     "vendor: a vendor whose name starts with the brand's read as the brand's (2026-11-20-buyer-4 F3)"),
+    ("oc/catalog.py", '            mine.setdefault(pid, want is None or vendor_key(cur["Vendor"]) == want)',
+     '            mine.setdefault(pid, want is None or want in vendor_key(cur["Vendor"]))',
+     "vendor: a vendor whose name holds the brand's read as the brand's (2026-11-20-buyer-4 F3)"),
+    ("oc/catalog.py", '            mine.setdefault(pid, want is None or vendor_key(cur["Vendor"]) == want)',
+     '            mine.setdefault(pid, want is None or vendor_key(cur["Vendor"]) in want)',
+     "vendor: a vendor whose name is inside the brand's read as the brand's (2026-11-20-buyer-4 F3)"),
+]
+
+
 # ---- JOOR order print reader (oc/adapters/joor.py) ----
 J = "oc/adapters/joor.py"
 MUTANTS += [

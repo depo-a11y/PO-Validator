@@ -165,6 +165,23 @@ def test_step_2_finds_a_new_sku_or_handle_another_vendor_holds(tmp_path):
     assert by["No PU-new title's handle is already live"]["Result"] == "FAIL"
 
 
+# ---- one vendor's name inside another's: only the exact vendor is the brand's (review 2026-11-20-buyer-4 F3) ------
+def _nested(tmp_path):
+    """A house, its name with a line after it, and its name with a label before it: a brand beside its own lines,
+    one name inside the other at either end, as a store holds them."""
+    rows = []
+    for i, vendor in enumerate(["ZQ ATELIER", "ZQ ATELIER NOIR", "NOIR ZQ ATELIER"], 1):
+        rows += _product(str(70 + i), f"Atelier Coat {i} in Black", f"S99WZ007{i}P0007 900", "BLACK", ["48"],
+                         [f"ZQFW9870{i}"], "F/W 98", vendor=vendor)
+    return _write(tmp_path, "nested.csv", rows)
+
+
+@pytest.mark.parametrize("vendor,want", [("ZQ ATELIER", ["71"]), ("ZQ ATELIER NOIR", ["72"]),
+                                         ("NOIR ZQ ATELIER", ["73"])])
+def test_a_vendor_whose_name_another_contains_reads_only_its_own_products(tmp_path, vendor, want):
+    assert sorted(catm.load(_nested(tmp_path), vendor).products) == want
+
+
 # ---- no live product of the brand: refused, saying what to export ----------------------------------------------------
 def _refusal(vendor, held=""):
     return (f"This catalog export holds no live product of {vendor}, the brand picked{held}. A draft from it would "
