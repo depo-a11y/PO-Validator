@@ -377,6 +377,36 @@ def test_the_season_box_names_a_missing_column_unless_it_is_the_season(tmp_path,
         assert errors == [str(e.value)] and f"'{missing}' (Matrixify Products export, " in errors[0]
 
 
+def _edited(tmp_path):
+    """A whole-store export opened and saved again in a spreadsheet app: it ends in a row of commas, with no ID."""
+    rows = list(csv.DictReader(open(_whole_store(tmp_path), encoding="utf-8-sig")))
+    return base._write_catalog(tmp_path / "edited.csv", rows + [dict.fromkeys(base.CAT_COLS, "")], base.CAT_COLS)
+
+
+def test_an_export_with_a_row_with_no_product_id_says_it_was_changed_and_to_download_it_again(tmp_path):
+    """Review 2026-11-20-buyer-9 F1: Matrixify always writes a product ID, so a row without one is a changed file."""
+    with pytest.raises(catm.CatalogError) as e:
+        catm.load(_edited(tmp_path), BRAND)
+    assert str(e.value) == (
+        "This catalog export has a row with no product ID, so the file was changed after Matrixify made it, for "
+        "example opened and saved again in Excel or another spreadsheet app. Download the export again from "
+        "Matrixify and keep it exactly as it downloads. If that is not possible, ask Colwyn.")
+
+
+def test_the_season_box_says_an_export_with_a_row_with_no_product_id_was_changed(tmp_path, monkeypatch):
+    """Review 2026-11-20-buyer-9 F1: the season box shows the loader's words for a row with no product ID, as the draft
+    and the cli do, not that the export has no season."""
+    edited = _edited(tmp_path)
+    with pytest.raises(catm.CatalogError) as e:
+        catm.load(edited, BRAND)
+    at = _page(tmp_path, monkeypatch, edited)
+    season = _pick(at, "zz")
+    errors = [x.value for x in at.error]
+    assert season.options == [] and season.disabled
+    assert errors == [str(e.value)]
+    assert "changed after Matrixify made it" in errors[0] and "keep it exactly as it downloads" in errors[0]
+
+
 def test_the_catalog_box_names_the_whole_store_preset(tmp_path, monkeypatch):
     at = _page(tmp_path, monkeypatch, _whole_store(tmp_path))
     assert at.file_uploader(key="w_catalog").proto.help == (

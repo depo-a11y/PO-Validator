@@ -196,7 +196,10 @@ def read(fh, vendor=None, path=None):
     for r in reader:
         pid = r["ID"].strip()
         if not pid:
-            raise CatalogError("catalog row with no product ID")
+            raise CatalogError(
+                "This catalog export has a row with no product ID, so the file was changed after Matrixify made it, "
+                "for example opened and saved again in Excel or another spreadsheet app. Download the export again "
+                "from Matrixify and keep it exactly as it downloads. If that is not possible, ask Colwyn.")
         skus.add(r["Variant SKU"].strip())
         if r.get("Top Row", "").strip().lower() == "true" or pid not in mine:
             cur = {k: r.get(k, "") for k in PRODUCT_FIELDS}

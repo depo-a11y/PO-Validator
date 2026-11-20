@@ -2036,6 +2036,34 @@ MUTANTS += [   # review 2026-11-20-buyer-4 (slice 2d, b5c4ae6)
 ]
 
 
+MUTANTS += [   # review 2026-11-20-buyer-9 (slice 2d fix-up 20e5517)
+    ("pages/1_Order_confirmation_to_PO.py",
+     """    return str(e) if isinstance(e, catm.CatalogError) and f"'{catm.SEASON}'" not in str(e) else None""",
+     """    return str(e) if isinstance(e, catm.CatalogError) and f"'{catm.SEASON}'" not in str(e) """
+     """and "no product ID" not in str(e) else None""",
+     "page: an export with a row with no product ID said to have no season (2026-11-20-buyer-9 F1)"),
+    ("oc/catalog.py",
+     """            raise CatalogError(\n"""
+     """                "This catalog export has a row with no product ID, so the file was changed after Matrixify made it, "\n"""
+     """                "for example opened and saved again in Excel or another spreadsheet app. Download the export again "\n"""
+     """                "from Matrixify and keep it exactly as it downloads. If that is not possible, ask Colwyn.")""",
+     """            raise CatalogError(\n"""
+     """                "This catalog export has a row with no product ID, so the file was changed after Matrixify made it, "\n"""
+     """                "for example opened and saved again in Excel or another spreadsheet app.")""",
+     "catalog: a row with no product ID says the file was changed but not to download it again (2026-11-20-buyer-9 F1)"),
+    ("oc/catalog.py",
+     """            raise CatalogError(\n"""
+     """                "This catalog export has a row with no product ID, so the file was changed after Matrixify made it, "\n"""
+     """                "for example opened and saved again in Excel or another spreadsheet app. Download the export again "\n"""
+     """                "from Matrixify and keep it exactly as it downloads. If that is not possible, ask Colwyn.")""",
+     """            raise CatalogError(\n"""
+     """                "This catalog export has a row with no product ID. Download the export again "\n"""
+     """                "from Matrixify and keep it exactly as it downloads. If that is not possible, ask Colwyn.")""",
+     "catalog: a row with no product ID says to download it again but not that the file was changed "
+     "(2026-11-20-buyer-9 F1)"),
+]
+
+
 # ---- JOOR order print reader (oc/adapters/joor.py) ----
 J = "oc/adapters/joor.py"
 MUTANTS += [
