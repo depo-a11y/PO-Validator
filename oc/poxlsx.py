@@ -104,24 +104,76 @@ def col_letter(header, name):
     return get_column_letter(header.index(name) + 1)
 
 
+FORMULA_CHECK = "The PO holds values, not formulas"
+PASTE_VALUES = ("The tool reads only values and plain cell copies like =P2, never a sum or a calculation. In "
+                "Excel: select the whole sheet, Copy, then Paste Special > Values, save, and upload the PO again.")
+
+
+class FormulaError(ValueError):
+    """A PO cell holds a formula the tool does not read. str() is the whole sheet's list, for a FAIL check."""
+
+
+def _ref(value):
+    """(column index, row) of a plain '=P2' style same-sheet ref, else None."""
+    m = isinstance(value, str) and re.fullmatch(r"=\$?([A-Z]{1,3})\$?(\d+)", value.strip())
+    return (openpyxl.utils.column_index_from_string(m.group(1)), int(m.group(2))) if m else None
+
+
+def _target(value, ws_values, formula=None):
+    """The value a plain ref points at, or None when it is not one the tool reads: not a plain ref, outside the
+    data rows or columns, or itself a formula (its text would be read as the value)."""
+    ref = _ref(value)
+    if not ref:
+        return None
+    col, row = ref
+    if row not in ws_values or col > len(ws_values[row]) or (formula and formula[row][col - 1]):
+        return None
+    return (ws_values[row][col - 1],)
+
+
 def resolve_formula(value, ws_values, row):
     """Resolve the only formula shapes a PO carries: '=P2' style same-sheet refs.
 
-    Anything else raises, so an unexpected formula can never be read as text.
+    Anything else raises FormulaError, so an unexpected formula can never be read as text.
     """
     if not (isinstance(value, str) and value.startswith("=")):
         return value
-    m = re.fullmatch(r"=\$?([A-Z]{1,3})\$?(\d+)", value.strip())
-    if not m:
-        raise ValueError(f"row {row}: unsupported formula {value!r}")
-    col = openpyxl.utils.column_index_from_string(m.group(1))
-    return ws_values[int(m.group(2))][col - 1]
+    hit = _target(value, ws_values)
+    if not hit:
+        raise FormulaError(f"row {row}: unsupported formula {value!r}. {PASTE_VALUES}")
+    return hit[0]
+
+
+def row_ranges(rows):
+    """[2, 3, 4, 6] -> '2-4, 6'."""
+    out = []
+    for r in sorted(rows):
+        if out and r == out[-1][1] + 1:
+            out[-1][1] = r
+        else:
+            out.append([r, r])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
+
+
+def formula_detail(sheet, header, bad):
+    """bad: {column index (0-based): [(row, formula)]} -> one line per column, then what to do."""
+    lines = []
+    for j in sorted(bad):
+        cells = bad[j]
+        name = header[j] if header[j] is not None else "no header"
+        first = cells[0][1] if isinstance(cells[0][1], str) else "an array formula"
+        lines.append(f"sheet {sheet}, column {get_column_letter(j + 1)} ({name}): rows {row_ranges(r for r, _ in cells)} "
+                     f"({len(cells)} cell{'' if len(cells) == 1 else 's'}, e.g. {first})")
+    return "; ".join(lines) + ". " + PASTE_VALUES
 
 
 def read_po(path, sheet=None):
     """Read a PO buy sheet. Returns (header, rows); each row is a dict keyed by
     header (unheaded columns keyed '_col<N>'), plus '_row' (Excel row number)
-    and '_raw' (cell values as stored, formulas unresolved)."""
+    and '_raw' (cell values as stored, formulas unresolved).
+
+    A formula other than a plain same-sheet ref to a value raises FormulaError naming every such column and its
+    rows, so a hand PO with calculations is refused as a whole, never read as text or guessed from Excel's cache."""
     wb = openpyxl.load_workbook(path)
     ws = wb[sheet] if sheet else wb.worksheets[0]
     header = [c.value for c in ws[1]]
@@ -133,6 +185,13 @@ def read_po(path, sheet=None):
         cells = [ws.cell(r, c) for c in range(1, len(header) + 1)]
         raw[r] = [c.value for c in cells]
         formula[r] = [c.data_type == "f" for c in cells]
+    bad = {}
+    for r, vals in raw.items():
+        for j, (v, f) in enumerate(zip(vals, formula[r])):
+            if f and not _target(v, raw, formula):
+                bad.setdefault(j, []).append((r, v))
+    if bad:
+        raise FormulaError(formula_detail(ws.title, header, bad))
     rows = []
     for r, vals in raw.items():
         if all(v is None for v in vals):

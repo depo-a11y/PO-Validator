@@ -54,7 +54,7 @@ import pandas as pd
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
-from .poxlsx import (read_po, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, AUD_FMT, money_format,
+from .poxlsx import (read_po, FormulaError, FORMULA_CHECK, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, AUD_FMT, money_format,
                      write_table, write_frame, append_text)
 from .draft import PRICE_CHECK
 from .brand import hold_row
@@ -140,8 +140,12 @@ def run(po_path, brand, catalog, out_prefix):
     sys.path.insert(0, str(REPO))
     import validator_core as core
 
-    header, rows = read_po(po_path)
     checks, writers = [run_check(out_prefix)], []
+    try:
+        header, rows = read_po(po_path)
+    except FormulaError as e:
+        checks.append(dict(Check=FORMULA_CHECK, Result="FAIL", Detail=str(e)))
+        return _refuse_or_write(checks, writers, out_prefix)
     new = [r for r in rows if _cmd(r) == "NEW"]
     merge = [r for r in rows if _cmd(r) == "MERGE"]
     other = [r for r in rows if _cmd(r) not in ("NEW", "MERGE")]
@@ -167,7 +171,12 @@ def run(po_path, brand, catalog, out_prefix):
         c, w = build
         checks += c
         writers += w
+    return _refuse_or_write(checks, writers, out_prefix)
 
+
+def _refuse_or_write(checks, writers, out_prefix):
+    """All or nothing: any FAIL removes this prefix's upload and delivery files and writes none; else writes them all.
+    Either way the checks workbook is saved."""
     failed = [c for c in checks if c["Result"] == "FAIL"]
     if failed:
         removed = []
