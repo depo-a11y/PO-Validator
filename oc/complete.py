@@ -16,7 +16,7 @@ from openpyxl.utils import get_column_letter
 from . import cartorder
 from .draft import oc_lines, cart_checks, join_alt, money_matches, oc_value
 from .poxlsx import (FILLS, CODE, MADE_IN, COST_PRICE, TITLE_TAG, SEASON, NEW_SALE, PO_FORMULA, FORMULA_CHECK,
-                     FormulaError, scan, value_at, write_table, review_row, clean_text, as_text)
+                     FormulaError, scan, value_at, _target, write_table, review_row, clean_text, as_text)
 from .poxlsx import DESCRIPTIONS
 from .draft import PRICE_CHECK
 from .resolve import Resolver, COLOUR, AI_OC, NO_RRP
@@ -117,8 +117,12 @@ def run(po_path, docs, brand, catalog, history, tag_lookup, out, price_overrides
             if price is not None:
                 put(r, "Variant Price", price, s, why)
         if blank(ws.cell(r, col["Variant Compare At Price"]).value) and not blank(get(r, "Variant Price")):
-            put(r, "Variant Compare At Price", f"={get_column_letter(col['Variant Price'])}{r}",
-                "rule", "compare-at = price (a formula, as on the sheet's MERGE rows)")
+            ref = f"={get_column_letter(col['Variant Price'])}{r}"
+            if _target(ref, raw, formula):   # a ref value_at and finalize read: the price cell holds a value
+                put(r, "Variant Compare At Price", ref, "rule", "compare-at = price (a formula, as on the sheet's MERGE rows)")
+            else:   # the price is itself a copy (=P3): a ref to it is refused, so its value goes in
+                put(r, "Variant Compare At Price", get(r, "Variant Price"), "rule",
+                    "compare-at = price (its value: the price cell is itself a formula)")
 
     # 4. made_in where the catalog knows it
     for r in data_rows:

@@ -432,6 +432,8 @@ MUTANTS = [
     ("oc/service.py", '    "Every NEW row has a retail price",\n)', ")", "a blank price withholds the whole draft"),
     ("oc/complete.py", '        if blank(ws.cell(r, col["Variant Compare At Price"]).value) and not blank(get(r, "Variant Price")):',
      '        if blank(ws.cell(r, col["Variant Compare At Price"]).value):', "complete: compare-at formula over a blank price"),
+    ("oc/complete.py", "            if _target(ref, raw, formula):   # a ref value_at and finalize read: the price cell holds a value",
+     "            if True:", "complete: compare-at '=P{r}' written over a price that is itself a formula"),
     ("oc/complete.py", '    out.append(dict(Check=PRICE_CHECK, Result="FAIL" if unpriced else "PASS",',
      '    out.append(dict(Check=PRICE_CHECK, Result="PASS",', "complete: blank NEW prices not flagged"),
     ("oc/finalize.py", '    out.append(dict(Check=PRICE_CHECK, Result="FAIL" if unpriced else "PASS",',

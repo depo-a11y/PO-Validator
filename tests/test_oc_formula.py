@@ -2,6 +2,7 @@
 import os
 
 import openpyxl
+import pandas as pd
 import pytest
 import yaml
 
@@ -189,3 +190,24 @@ def test_complete_reads_a_plain_ref_and_the_value_it_writes_over_one(base_catalo
     checks = complete.run(po, base._docs(), base.BRAND, base_catalog, base._hist(), base._tags(),
                           str(tmp_path / "b.xlsx"), price_overrides={"S99WS0001P0001 900": 200.0})
     assert {c["Check"]: c["Result"] for c in checks}["Wholesale equals the OC on every row"] == "PASS", checks
+
+
+def test_complete_never_writes_a_compare_at_formula_its_own_reader_or_finalize_refuses(base_catalog, tmp_path):
+    """Review 2026-12-01-buyer-6 F1: a NEW row whose price is a plain copy of another row's (=P3) and whose compare-at
+    is blank. A '=P2' compare-at would point at a formula cell, which value_at and finalize refuse; complete writes the
+    price's value there instead, and finalize takes the workbook."""
+    price = poxlsx.col_letter(poxlsx.PO_HEADER, "Variant Price")
+    po = _with_formulas(base._finalize_po(tmp_path), {(2, "Variant Price"): f"={price}3"})
+    _set(po, "Variant Compare At Price", 2, None)
+    out = tmp_path / "done.xlsx"
+    checks = _complete(po, base_catalog, out)
+    assert poxlsx.FORMULA_CHECK not in {c["Check"] for c in checks}, checks
+    ws = openpyxl.load_workbook(out).worksheets[0]
+    cmp_ = ws[f"{poxlsx.col_letter(poxlsx.PO_HEADER, 'Variant Compare At Price')}2"]
+    assert (cmp_.value, cmp_.data_type) == (800, "n")   # the price's value, not a formula
+    _, rows = poxlsx.read_po(str(out))
+    assert rows[0]["Variant Price"] == 800.0
+    fin = finalize.run(str(out), base.BRAND, base_catalog, str(tmp_path / "x-"))
+    assert not [c for c in fin if c["Result"] == "FAIL"], fin
+    pu_new = pd.read_excel(tmp_path / "x-PU-new.xlsx", dtype=str)
+    assert set(pu_new["Variant Compare At Price"]) == {"800"}
