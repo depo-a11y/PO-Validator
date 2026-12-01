@@ -3,10 +3,13 @@ import os
 
 import openpyxl
 import pytest
+import yaml
 
 import test_oc_tool as base
+import test_oc_cartorder as co
 import test_oc_service as svc
-from oc import catalog as catm, finalize, poxlsx, service
+import validator_core as core
+from oc import catalog as catm, cli, complete, finalize, history as histm, poxlsx, service
 from test_oc_tool import catalog_path  # noqa: F401  (fixture)
 
 
@@ -92,3 +95,97 @@ def test_the_page_shows_the_formula_check_not_a_read_error(tmp_path):
 @pytest.fixture
 def base_catalog(catalog_path):
     return catm.load(catalog_path)
+
+
+# ---- oc complete reads through the same scan: the formulas read_po refuses, complete refuses the same way ----
+
+COMPLETE_CASES = {
+    "a ref to a formula cell": {(2, "Variant Cost"): f"={_wholesale(2)}", (2, "Variant Compare At Price"): "=S2"},
+    "a ref to the header row": {(2, "Variant Compare At Price"): "=P1"},
+    "a ref beyond the sheet's columns": {(2, "Variant Compare At Price"): "=AZ2"},
+    "a calculation": {(2, "Variant Compare At Price"): "=P2*1"},
+}
+
+
+def _read_po_refusal(po):
+    with pytest.raises(poxlsx.FormulaError) as e:
+        poxlsx.read_po(po)
+    return str(e.value)
+
+
+def _complete(po, catalog, out):
+    return complete.run(po, base._docs(), base.BRAND, catalog, base._hist(), base._tags(), str(out))
+
+
+@pytest.mark.parametrize("cells", COMPLETE_CASES.values(), ids=COMPLETE_CASES.keys())
+def test_complete_refuses_what_read_po_refuses_as_the_same_one_fail_and_writes_nothing(base_catalog, tmp_path, cells):
+    po = _with_formulas(base._finalize_po(tmp_path), cells)
+    out = tmp_path / "done.xlsx"
+    checks = _complete(po, base_catalog, out)
+    assert checks == [dict(Check=poxlsx.FORMULA_CHECK, Result="FAIL", Detail=_read_po_refusal(po))]
+    assert "(Variant Compare At Price): rows 2 " in checks[0]["Detail"] and "Paste Special" in checks[0]["Detail"]
+    assert not out.exists()
+
+
+def test_complete_still_reads_a_plain_reference_and_its_own_compare_at_formula(base_catalog, tmp_path):
+    po = _with_formulas(base._finalize_po(tmp_path), {(2, "Variant Compare At Price"): "=P2"})
+    out = tmp_path / "done.xlsx"
+    checks = _complete(po, base_catalog, out)
+    assert poxlsx.FORMULA_CHECK not in {c["Check"] for c in checks}
+    _, rows = poxlsx.read_po(str(out))
+    assert rows[0]["Variant Compare At Price"] == 800.0
+
+
+def _set(path, name, row, value):
+    wb = openpyxl.load_workbook(path)
+    ws = wb.worksheets[0]
+    ws.cell(row, [c.value for c in ws[1]].index(name) + 1).value = value
+    wb.save(path)
+
+
+@pytest.mark.parametrize("name,formula", [
+    ("Variant Cost", "=SUM(1,2)"),   # refused where complete reads the cell
+    ("Body HTML", "=A1"),            # read by complete as the header's text, then refused by the cart PO's read_po
+])
+def test_complete_on_a_cart_po_with_formulas_is_the_same_fail_not_a_traceback(tmp_path, name, formula):
+    prior, _, _ = co._po(tmp_path)
+    _set(prior, name, 2, formula)
+    out = tmp_path / "done.xlsx"
+    checks = complete.run(prior, co._oc(), co.BRAND, catm.load(co.catalog_csv(tmp_path)), histm.History([]),
+                          core.load_tag_lookup(), str(out))
+    assert checks == [dict(Check=poxlsx.FORMULA_CHECK, Result="FAIL", Detail=_read_po_refusal(prior))]
+    assert not out.exists()
+
+
+def test_the_cli_prints_complete_s_formula_fail_whole_and_says_nothing_was_written(catalog_path, tmp_path, capsys,
+                                                                                   monkeypatch):
+    cfg = tmp_path / "zz.local.yaml"
+    cfg.write_text(yaml.safe_dump(base.BRAND))
+    monkeypatch.setattr(service, "read_oc", lambda *a, **k: (base._docs(), [], None))
+    po = _with_formulas(base._finalize_po(tmp_path), {**_cost_formulas(), **COMPLETE_CASES["a calculation"]})
+    out = tmp_path / "done.xlsx"
+    rc = cli.main(["complete", "--season", "S/S 27", "--po", po, "--oc", "oc.pdf", "--catalog", catalog_path,
+                   "--brand", "zz", "--brand-config", str(cfg), "--out", str(out)])
+    printed = capsys.readouterr().out
+    assert rc == 1 and not out.exists()
+    assert f"[FAIL] {poxlsx.FORMULA_CHECK}: {_read_po_refusal(po)}\n" in printed   # whole: the instruction comes last
+    assert f"-> {out}" not in printed and "nothing written" in printed
+
+
+def test_value_at_refuses_on_its_own_what_scan_refuses():
+    sheet = ({2: [1, "=A2*2", "=B2", "=A1", "=A2"]}, {2: [False, True, True, True, True]})
+    assert poxlsx.value_at(sheet, 2, 0) == 1 and poxlsx.value_at(sheet, 2, 4) == 1
+    for j in (1, 2, 3):   # a calculation, a ref to a formula cell, a ref to the header row
+        with pytest.raises(poxlsx.FormulaError):
+            poxlsx.value_at(sheet, 2, j)
+    assert poxlsx.value_at(({2: ["=A2"]}, {2: [False]}), 2, 0) == "=A2"   # text that starts with '=' stays text
+
+
+def test_complete_reads_a_plain_ref_and_the_value_it_writes_over_one(base_catalog, tmp_path):
+    wholesale = poxlsx.col_letter(poxlsx.PO_HEADER, "Wholesale Price")
+    po = _with_formulas(base._finalize_po(tmp_path), {(2, "Wholesale Price"): f"={wholesale}3"})
+    checks = _complete(po, base_catalog, tmp_path / "a.xlsx")
+    assert {c["Check"]: c["Result"] for c in checks}["Wholesale equals the OC on every row"] == "PASS", checks
+    checks = complete.run(po, base._docs(), base.BRAND, base_catalog, base._hist(), base._tags(),
+                          str(tmp_path / "b.xlsx"), price_overrides={"S99WS0001P0001 900": 200.0})
+    assert {c["Check"]: c["Result"] for c in checks}["Wholesale equals the OC on every row"] == "PASS", checks

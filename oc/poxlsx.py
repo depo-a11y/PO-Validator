@@ -52,7 +52,7 @@ TITLE_TAG = "Metafield: title_tag [string]"
 
 # openpyxl saves any string starting '=' as a formula, and Excel treats these leads as one.
 FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
-PO_FORMULA = re.compile(r"=\$?[A-Z]{1,3}\$?\d+")   # the one formula shape a PO carries (resolve_formula)
+PO_FORMULA = re.compile(r"=\$?[A-Z]{1,3}\$?\d+")   # the one formula shape a PO carries (scan, value_at)
 
 
 def clean_text(v):
@@ -131,16 +131,17 @@ def _target(value, ws_values, formula=None):
     return (ws_values[row][col - 1],)
 
 
-def resolve_formula(value, ws_values, row):
-    """Resolve the only formula shapes a PO carries: '=P2' style same-sheet refs.
-
-    Anything else raises FormulaError, so an unexpected formula can never be read as text.
-    """
-    if not (isinstance(value, str) and value.startswith("=")):
-        return value
-    hit = _target(value, ws_values)
+def value_at(sheet, r, j):
+    """The value of data cell (row r, 0-based column j) of a sheet scan() accepted: a formula cell is the value its
+    plain ref points at. Every formula is checked against the sheet's formula map, the same test scan() applies,
+    so a formula scan() would refuse raises FormulaError here too; none is ever read as its text."""
+    raw, formula = sheet
+    v = raw[r][j]
+    if not formula[r][j]:   # only a formula cell is resolved: text that merely starts with '=' stays text
+        return v
+    hit = _target(v, raw, formula)
     if not hit:
-        raise FormulaError(f"row {row}: unsupported formula {value!r}. {PASTE_VALUES}")
+        raise FormulaError(f"row {r}: unsupported formula {v!r}. {PASTE_VALUES}")
     return hit[0]
 
 
@@ -167,19 +168,17 @@ def formula_detail(sheet, header, bad):
     return "; ".join(lines) + ". " + PASTE_VALUES
 
 
-def read_po(path, sheet=None):
-    """Read a PO buy sheet. Returns (header, rows); each row is a dict keyed by
-    header (unheaded columns keyed '_col<N>'), plus '_row' (Excel row number)
-    and '_raw' (cell values as stored, formulas unresolved).
+def scan(ws):
+    """(header, sheet) of a PO worksheet: header is row 1 without its trailing blanks; sheet is (raw, formula), each
+    {row: [per column]} for rows 2 on, the cell values as stored and whether each is a formula. Read its cells with
+    value_at.
 
-    A formula other than a plain same-sheet ref to a value raises FormulaError naming every such column and its
-    rows, so a hand PO with calculations is refused as a whole, never read as text or guessed from Excel's cache."""
-    wb = openpyxl.load_workbook(path)
-    ws = wb[sheet] if sheet else wb.worksheets[0]
+    A formula other than a plain same-sheet ref to a value in a data row raises FormulaError naming every such column
+    and its rows, so a hand PO with calculations is refused as a whole, never read as text or guessed from Excel's
+    cache."""
     header = [c.value for c in ws[1]]
     while header and header[-1] is None:
         header.pop()
-    keys = [h if h is not None else f"_col{i + 1}" for i, h in enumerate(header)]
     raw, formula = {}, {}
     for r in range(2, ws.max_row + 1):
         cells = [ws.cell(r, c) for c in range(1, len(header) + 1)]
@@ -192,12 +191,22 @@ def read_po(path, sheet=None):
                 bad.setdefault(j, []).append((r, v))
     if bad:
         raise FormulaError(formula_detail(ws.title, header, bad))
+    return header, (raw, formula)
+
+
+def read_po(path, sheet=None):
+    """Read a PO buy sheet. Returns (header, rows); each row is a dict keyed by
+    header (unheaded columns keyed '_col<N>'), plus '_row' (Excel row number)
+    and '_raw' (cell values as stored, formulas unresolved). Raises FormulaError as scan() does."""
+    wb = openpyxl.load_workbook(path)
+    header, cells = scan(wb[sheet] if sheet else wb.worksheets[0])
+    keys = [h if h is not None else f"_col{i + 1}" for i, h in enumerate(header)]
+    raw = cells[0]
     rows = []
     for r, vals in raw.items():
         if all(v is None for v in vals):
             continue
-        # only a formula cell is resolved: text that merely starts with '=' stays text
-        d = {k: resolve_formula(v, raw, r) if f else v for k, v, f in zip(keys, vals, formula[r])}
+        d = {k: value_at(cells, r, j) for j, k in enumerate(keys)}
         d["_row"], d["_raw"] = r, dict(zip(keys, vals))
         rows.append(d)
     return header, rows

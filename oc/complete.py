@@ -4,7 +4,9 @@ Every human-entered cell is kept. Only empty cells (and '-' in made_in) are
 filled, and only from the tool's resolvers; a wholesale price is changed only
 when --set-price names the code. Every touched cell is listed in a Review
 sheet and shaded in the PO itself. The workbook is edited in place on a copy,
-so formulas, formats and column widths survive.
+so formulas, formats and column widths survive. Cells are read through
+poxlsx.scan and value_at, as read_po reads them: a formula read_po refuses is
+one FAIL check and nothing is written.
 """
 import collections
 
@@ -13,8 +15,8 @@ from openpyxl.utils import get_column_letter
 
 from . import cartorder
 from .draft import oc_lines, cart_checks, join_alt, money_matches, oc_value
-from .poxlsx import (FILLS, CODE, MADE_IN, COST_PRICE, TITLE_TAG, SEASON, NEW_SALE, PO_FORMULA,
-                     resolve_formula, write_table, review_row, clean_text, as_text)
+from .poxlsx import (FILLS, CODE, MADE_IN, COST_PRICE, TITLE_TAG, SEASON, NEW_SALE, PO_FORMULA, FORMULA_CHECK,
+                     FormulaError, scan, value_at, write_table, review_row, clean_text, as_text)
 from .poxlsx import DESCRIPTIONS
 from .draft import PRICE_CHECK
 from .resolve import Resolver, COLOUR, AI_OC, NO_RRP
@@ -40,17 +42,20 @@ def run(po_path, docs, brand, catalog, history, tag_lookup, out, price_overrides
     R = Resolver(brand, catalog, history, tag_lookup, lines, cart)
     wb = openpyxl.load_workbook(po_path)
     ws = wb.worksheets[0]
+    try:
+        _, sheet = scan(ws)   # the same refusal as read_po's, before a cell is read: nothing written
+    except FormulaError as e:
+        return [dict(Check=FORMULA_CHECK, Result="FAIL", Detail=str(e))]
+    raw, formula = sheet
     header = [c.value for c in ws[1]]
     col = {h: i + 1 for i, h in enumerate(header) if h}
     col.update(cartorder.aliases(col))   # a PO drafted from a cart: its quantity and price columns are renamed
     last = max(r for r in range(1, ws.max_row + 1) if any(ws.cell(r, c).value is not None for c in range(1, len(header) + 1)))
     data_rows = [r for r in range(2, last + 1)
                  if any(ws.cell(r, c).value is not None for c in range(1, len(header) + 1))]
-    raw = {r: [ws.cell(r, c).value for c in range(1, len(header) + 1)] for r in range(1, last + 1)}
 
     def get(r, name):
-        c = ws.cell(r, col[name])
-        return resolve_formula(c.value, raw, r) if c.data_type == "f" else c.value
+        return value_at(sheet, r, col[name] - 1)
 
     review = []
 
@@ -64,7 +69,7 @@ def run(po_path, docs, brand, catalog, history, tag_lookup, out, price_overrides
         if not (isinstance(value, str) and PO_FORMULA.fullmatch(value)):   # only the compare-at '=P5' is a formula
             as_text(c)
         c.fill = FILLS["changed"] if source == "OC" else FILLS[COLOUR.get(source, "red")]
-        raw[r][col[name] - 1] = value
+        raw[r][col[name] - 1], formula[r][col[name] - 1] = value, c.data_type == "f"
         review.append(review_row(r, get(r, CODE), get(r, "Option2 Value"), name, value, source, why,
                                  old=old, include_old=True))
 

@@ -33,6 +33,7 @@ from . import brand as brandm
 from . import catalog as catm
 from . import history as histm
 from . import service
+from .poxlsx import FORMULA_CHECK
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -169,7 +170,7 @@ def cmd_complete(args):
     checks = complete.run(args.po, docs, b, cat, hist, tags, args.out,
                           price_overrides=_overrides(args.set_price), cart=_cart(args))
     _print_checks(checks)
-    print(f"-> {args.out}")
+    print("nothing written: the PO holds formulas" if checks[0]["Check"] == FORMULA_CHECK else f"-> {args.out}")
     return 1 if _fails(checks) else 0
 
 
@@ -223,8 +224,9 @@ def cmd_read(args):
 
 
 def _print_checks(checks):
-    for c in checks:
-        print(f"[{c['Result']:4}] {c['Check']}: {str(c['Detail'])[:300]}")
+    for c in checks:   # the formula check's instruction comes after its list of columns: never cut
+        d = str(c["Detail"])
+        print(f"[{c['Result']:4}] {c['Check']}: {d if c['Check'] == FORMULA_CHECK else d[:300]}")
 
 
 def main(argv=None):
