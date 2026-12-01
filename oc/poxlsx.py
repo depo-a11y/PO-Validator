@@ -110,7 +110,12 @@ PASTE_VALUES = ("The tool reads only values and plain cell copies like =P2, neve
 
 
 class FormulaError(ValueError):
-    """A PO cell holds a formula the tool does not read. str() is the whole sheet's list, for a FAIL check."""
+    """A PO cell holds a formula the tool does not read. str() is the whole sheet's list, for a FAIL check. `cell` is
+    (row, 0-based column, formula) when value_at refused one cell, else None."""
+
+    def __init__(self, message, cell=None):
+        super().__init__(message)
+        self.cell = cell
 
 
 def _ref(value):
@@ -131,6 +136,12 @@ def _target(value, ws_values, formula=None):
     return (ws_values[row][col - 1],)
 
 
+def referrers(raw, formula, row, col):
+    """Every formula cell (row, 1-based column) that is a plain ref to (row, col): a formula written into that cell
+    would make each of them a ref to a formula, which _target refuses."""
+    return [(r, j + 1) for r, vals in raw.items() for j, v in enumerate(vals) if formula[r][j] and _ref(v) == (col, row)]
+
+
 def value_at(sheet, r, j):
     """The value of data cell (row r, 0-based column j) of a sheet scan() accepted: a formula cell is the value its
     plain ref points at. Every formula is checked against the sheet's formula map, the same test scan() applies,
@@ -141,7 +152,7 @@ def value_at(sheet, r, j):
         return v
     hit = _target(v, raw, formula)
     if not hit:
-        raise FormulaError(f"row {r}: unsupported formula {v!r}. {PASTE_VALUES}")
+        raise FormulaError(f"row {r}: unsupported formula {v!r}. {PASTE_VALUES}", cell=(r, j, v))
     return hit[0]
 
 

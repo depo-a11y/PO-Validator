@@ -211,3 +211,59 @@ def test_complete_never_writes_a_compare_at_formula_its_own_reader_or_finalize_r
     assert not [c for c in fin if c["Result"] == "FAIL"], fin
     pu_new = pd.read_excel(tmp_path / "x-PU-new.xlsx", dtype=str)
     assert set(pu_new["Variant Compare At Price"]) == {"800"}
+
+
+def test_complete_never_writes_a_compare_at_formula_another_formula_already_copies(base_catalog, tmp_path):
+    """Review 2026-12-01-buyer-7: row 2's compare-at is blank and row 3's is a hand '=Q2' (scan accepts it: Q2 is a
+    value). A '=P2' in Q2 would turn row 3's ref into a ref to a formula, which value_at and finalize refuse; complete
+    writes row 2's price value instead, and finalize takes the workbook."""
+    cmp_col = poxlsx.col_letter(poxlsx.PO_HEADER, "Variant Compare At Price")
+    po = _with_formulas(base._finalize_po(tmp_path), {(3, "Variant Compare At Price"): f"={cmp_col}2"})
+    _set(po, "Variant Compare At Price", 2, None)
+    out = tmp_path / "done.xlsx"
+    checks = _complete(po, base_catalog, out)
+    assert poxlsx.FORMULA_CHECK not in {c["Check"] for c in checks}, checks
+    ws = openpyxl.load_workbook(out).worksheets[0]
+    assert (ws[f"{cmp_col}2"].value, ws[f"{cmp_col}2"].data_type) == (800, "n")
+    assert ws[f"{cmp_col}3"].value == f"={cmp_col}2"   # the person's formula is kept
+    review = pd.read_excel(out, sheet_name="Review")
+    why = review[(review["Row"] == 2) & (review["Column"] == "Variant Compare At Price")]["Why"].tolist()
+    assert len(why) == 1 and f"row 3's {cmp_col}3" in why[0], why
+    _, rows = poxlsx.read_po(str(out))
+    assert rows[1]["Variant Compare At Price"] == 800.0
+    fin = finalize.run(str(out), base.BRAND, base_catalog, str(tmp_path / "x-"))
+    assert not [c for c in fin if c["Result"] == "FAIL"], fin
+    pu_new = pd.read_excel(tmp_path / "x-PU-new.xlsx", dtype=str)
+    assert set(pu_new["Variant Compare At Price"]) == {"800"}
+
+
+def test_any_formula_error_after_complete_s_own_writes_is_the_one_fail_and_nothing_is_written(base_catalog, tmp_path,
+                                                                                              monkeypatch):
+    """The catch is run()'s, not scan's: a FormulaError raised once complete has written cells (here from its checks)
+    is the same single FAIL through the normal return, never a traceback, and the out file is never saved."""
+    po = base._finalize_po(tmp_path)
+    _set(po, "Variant Compare At Price", 2, None)   # so complete writes before the checks run
+
+    def boom(*a, **k):
+        raise poxlsx.FormulaError("row 9: refused")
+    monkeypatch.setattr(complete, "_checks", boom)
+    out = tmp_path / "done.xlsx"
+    assert _complete(po, base_catalog, out) == [dict(Check=poxlsx.FORMULA_CHECK, Result="FAIL", Detail="row 9: refused")]
+    assert not out.exists()
+
+
+def test_a_formula_complete_broke_is_said_as_complete_s_fault_not_a_paste_values_instruction(base_catalog, tmp_path,
+                                                                                            monkeypatch):
+    """Without the inbound check (referrers stubbed out), complete's '=P2' makes row 3's hand '=Q2' a copy of a copy.
+    The catch still returns one FAIL with nothing written, and its Detail says the tool did it."""
+    cmp_col = poxlsx.col_letter(poxlsx.PO_HEADER, "Variant Compare At Price")
+    po = _with_formulas(base._finalize_po(tmp_path), {(3, "Variant Compare At Price"): f"={cmp_col}2"})
+    _set(po, "Variant Compare At Price", 2, None)
+    monkeypatch.setattr(complete, "referrers", lambda *a: [])
+    out = tmp_path / "done.xlsx"
+    checks = _complete(po, base_catalog, out)
+    assert [(c["Check"], c["Result"]) for c in checks] == [(poxlsx.FORMULA_CHECK, "FAIL")], checks
+    detail = checks[0]["Detail"]
+    assert f"row 3's formula ={cmp_col}2" in detail and "fault in complete, not in the PO" in detail
+    assert "Paste Special" not in detail
+    assert not out.exists()

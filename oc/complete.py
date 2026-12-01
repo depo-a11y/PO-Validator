@@ -5,8 +5,9 @@ filled, and only from the tool's resolvers; a wholesale price is changed only
 when --set-price names the code. Every touched cell is listed in a Review
 sheet and shaded in the PO itself. The workbook is edited in place on a copy,
 so formulas, formats and column widths survive. Cells are read through
-poxlsx.scan and value_at, as read_po reads them: a formula read_po refuses is
-one FAIL check and nothing is written.
+poxlsx.scan and value_at, as read_po reads them. run() turns every FormulaError
+raised while it works into one FAIL check, and nothing is written: the save is
+the last step.
 """
 import collections
 
@@ -16,7 +17,8 @@ from openpyxl.utils import get_column_letter
 from . import cartorder
 from .draft import oc_lines, cart_checks, join_alt, money_matches, oc_value
 from .poxlsx import (FILLS, CODE, MADE_IN, COST_PRICE, TITLE_TAG, SEASON, NEW_SALE, PO_FORMULA, FORMULA_CHECK,
-                     FormulaError, scan, value_at, _target, write_table, review_row, clean_text, as_text)
+                     FormulaError, scan, value_at, _ref, _target, referrers, write_table, review_row, clean_text,
+                     as_text)
 from .poxlsx import DESCRIPTIONS
 from .draft import PRICE_CHECK
 from .resolve import Resolver, COLOUR, AI_OC, NO_RRP
@@ -29,6 +31,27 @@ def run(po_path, docs, brand, catalog, history, tag_lookup, out, price_overrides
     held = hold_row(brand)
     if held:
         return [held]   # a config on hold: nothing read, nothing written
+    wrote = set()   # (row, 0-based column) of every formula complete itself writes
+    try:
+        return _run(po_path, docs, brand, catalog, history, tag_lookup, out, price_overrides, cart, wrote)
+    except FormulaError as e:   # from scan, value_at or read_po, before or after complete's own writes; the save is last
+        return [dict(Check=FORMULA_CHECK, Result="FAIL", Detail=_formula_detail(e, wrote))]
+
+
+def _formula_detail(e, wrote):
+    """The PO's own formula: read_po's refusal as it stands. One complete wrote, or one reading a cell complete filled
+    with a formula: said as the tool's fault, never as a formula for the person to paste over."""
+    if e.cell:
+        r, j, v = e.cell
+        ref = _ref(v)
+        if (r, j) in wrote or (ref and (ref[1], ref[0] - 1) in wrote):
+            return (f"complete stopped and saved nothing: row {r}'s formula {v} reads a cell complete had just filled "
+                    "with a formula of its own, a copy of a copy, which the tool does not read. This is a fault in "
+                    "complete, not in the PO: report it with this PO.")
+    return str(e)
+
+
+def _run(po_path, docs, brand, catalog, history, tag_lookup, out, price_overrides, cart, wrote):
     price_overrides = {norm_code(k): v for k, v in (price_overrides or {}).items()}
     cur = cost_currency(brand)
     lines = oc_lines(docs, brand)
@@ -42,10 +65,7 @@ def run(po_path, docs, brand, catalog, history, tag_lookup, out, price_overrides
     R = Resolver(brand, catalog, history, tag_lookup, lines, cart)
     wb = openpyxl.load_workbook(po_path)
     ws = wb.worksheets[0]
-    try:
-        _, sheet = scan(ws)   # the same refusal as read_po's, before a cell is read: nothing written
-    except FormulaError as e:
-        return [dict(Check=FORMULA_CHECK, Result="FAIL", Detail=str(e))]
+    _, sheet = scan(ws)   # the same refusal as read_po's, before a cell is read
     raw, formula = sheet
     header = [c.value for c in ws[1]]
     col = {h: i + 1 for i, h in enumerate(header) if h}
@@ -70,6 +90,8 @@ def run(po_path, docs, brand, catalog, history, tag_lookup, out, price_overrides
             as_text(c)
         c.fill = FILLS["changed"] if source == "OC" else FILLS[COLOUR.get(source, "red")]
         raw[r][col[name] - 1], formula[r][col[name] - 1] = value, c.data_type == "f"
+        if c.data_type == "f":
+            wrote.add((r, col[name] - 1))
         review.append(review_row(r, get(r, CODE), get(r, "Option2 Value"), name, value, source, why,
                                  old=old, include_old=True))
 
@@ -118,11 +140,17 @@ def run(po_path, docs, brand, catalog, history, tag_lookup, out, price_overrides
                 put(r, "Variant Price", price, s, why)
         if blank(ws.cell(r, col["Variant Compare At Price"]).value) and not blank(get(r, "Variant Price")):
             ref = f"={get_column_letter(col['Variant Price'])}{r}"
-            if _target(ref, raw, formula):   # a ref value_at and finalize read: the price cell holds a value
-                put(r, "Variant Compare At Price", ref, "rule", "compare-at = price (a formula, as on the sheet's MERGE rows)")
-            else:   # the price is itself a copy (=P3): a ref to it is refused, so its value goes in
+            copies = referrers(raw, formula, r, col["Variant Compare At Price"])
+            if not _target(ref, raw, formula):   # the price is itself a copy (=P3): a ref to it is refused
                 put(r, "Variant Compare At Price", get(r, "Variant Price"), "rule",
                     "compare-at = price (its value: the price cell is itself a formula)")
+            elif copies:   # a formula already copies this cell (=Q2): a formula here would make it a copy of a copy
+                put(r, "Variant Compare At Price", get(r, "Variant Price"), "rule",
+                    "compare-at = price (its value: "
+                    + ", ".join(f"row {rr}'s {get_column_letter(c)}{rr}" for rr, c in copies)
+                    + " already copies this cell, and the tool does not read a copy of a formula)")
+            else:   # a ref value_at and finalize read: the price cell holds a value and nothing copies this one
+                put(r, "Variant Compare At Price", ref, "rule", "compare-at = price (a formula, as on the sheet's MERGE rows)")
 
     # 4. made_in where the catalog knows it
     for r in data_rows:
