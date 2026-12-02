@@ -43,9 +43,13 @@ class _Degraded(Exception):
     pass
 
 
+def _vendor_config():
+    return vendor_check.config_from(os.environ, st.secrets)
+
+
 @st.cache_data(ttl=10 * 60, show_spinner=False)
 def _known_vendors_recent():
-    return vendor_check.load_known(vendor_check.config_from(os.environ, st.secrets))
+    return vendor_check.load_known(_vendor_config())
 
 
 @st.cache_data(ttl=24 * 3600, show_spinner=False)
@@ -64,24 +68,44 @@ def known_vendors():
         return _known_vendors_recent()
 
 
+def web_lookup(vendor):
+    """Found / not found is kept 24h per vendor, process-wide. A failed check is kept for its
+    cache_seconds: an hour if it was billed, 10 minutes after a timeout, otherwise not at all."""
+    hit = vendor_check.WEB_CACHE.get(vendor)
+    if hit:
+        return hit
+    r = vendor_check.web_lookup(vendor, _vendor_config())
+    vendor_check.WEB_CACHE.put(vendor, r)
+    return r
+
+
 def validate_vendors(df):
-    """Blocks a misspelt vendor, warns on a new one, passes a known one (Case-Sensitive)."""
+    """Blocks a misspelt vendor or one not found online, warns on a new one found online,
+    passes a known one (Case-Sensitive)."""
     print("🏢 Validating Vendor names (Case-Sensitive)...")
     known = known_vendors()
-    results = vendor_check.check_vendors(df, known)
+    results = vendor_check.check_vendors(
+        df, known, web_lookup, lambda k: vendor_check.refresh_drive(k, _vendor_config()),
+        vendor_check.WEB_CACHE.get)
     for r, rows in results:
         if r.status == "new":
             print(f"🆕 NEW VENDOR - Rows {rows[:10]}: '{r.vendor}'")
-            st.warning(f"🆕 {r.message} (rows {', '.join(map(str, rows[:10]))})")
+            st.warning(vendor_check.markdown_escape(f"🆕 {r.message} (rows {', '.join(map(str, rows[:10]))})"))
     if known.degraded:
         note = "; ".join(f"{k}: {v}" for k, v in known.provenance.items() if v != "live")
         print(f"⚠️ Vendor list incomplete - {note}")
-        st.warning(f"⚠️ Vendor list is incomplete, so a correct new brand may show as new or "
-                   f"a misspelling may be missed. {note}")
+        st.warning(vendor_check.markdown_escape(
+            f"⚠️ Vendor list is incomplete, so a correct new brand may show as new or "
+            f"a misspelling may be missed. {note}"))
+    for reason in dict.fromkeys(r.web_error for r, _ in results if r.web_error):
+        print(f"⚠️ Online brand check unavailable - {reason}")
+        st.warning(vendor_check.markdown_escape(
+            f"⚠️ Online brand check unavailable ({reason}), so a vendor that is not in "
+            "Shopify or the Drive PO folders is blocked."))
     blocks = [(r, rows) for r, rows in results if r.status == "block"]
     for r, rows in blocks:
         print(f"❌ INVALID VENDOR - Rows {rows[:10]}: '{r.vendor}'")
-        st.error(f"❌ {r.message} (rows {', '.join(map(str, rows[:10]))})")
+        st.error(vendor_check.markdown_escape(f"❌ {r.message} (rows {', '.join(map(str, rows[:10]))})"))
     if blocks:
         st.error("\n🛑 Vendor casing or naming error. Please fix before proceeding.")
         st.stop()

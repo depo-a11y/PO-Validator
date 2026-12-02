@@ -5,3 +5,4 @@ pytest
 streamlit
 google-auth
 requests
+anthropic>=2.6,<3
