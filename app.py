@@ -5,6 +5,7 @@ import re
 import io
 
 from typo_check import validate_typos
+import vendor_check
 
 st.set_page_config(page_title="Excel Validator", layout="wide")
 st.title("📦 Excel Product Validator")
@@ -37,32 +38,53 @@ def get_excel_row(index):
     """Converts pandas index to Excel row number (1-based, plus 1 for header)."""
     return index + 2
 
-# Check Vendor is approved
+# Check Vendor is known (Shopify, Drive PO folders, seed list): see vendor_check.py
+class _Degraded(Exception):
+    pass
+
+
+@st.cache_data(ttl=10 * 60, show_spinner=False)
+def _known_vendors_recent():
+    return vendor_check.load_known(vendor_check.config_from(os.environ, st.secrets))
+
+
+@st.cache_data(ttl=24 * 3600, show_spinner=False)
+def _known_vendors_complete():
+    known = _known_vendors_recent()
+    if known.degraded:
+        raise _Degraded
+    return known
+
+
+def known_vendors():
+    """A fully live list is kept 24h; a fallback is kept 10 minutes, then fetched again."""
+    try:
+        return _known_vendors_complete()
+    except _Degraded:
+        return _known_vendors_recent()
+
+
 def validate_vendors(df):
-    """Strictly validates Vendor names against the approved list (Case-Sensitive)."""
-    approved_vendors = [
-        "ALEXANDER MCQUEEN", "ALAIA", "AMI PARIS", "AMIRI", "AUTRY", "BALENCIAGA", 
-        "BALMAIN", "CASABLANCA", "NOIR KEI NINOMIYA", "CFCL", "CHLOE", "DIESEL", 
-        "DOUBLET", "DROLE DE MONSIEUR", "DSM KEI NINOMIYA", "ENTIRE STUDIOS", "EGONLAB", 
-        "FENG CHEN WANG", "FEAR OF GOD", "FEAR OF GOD ESSENTIALS", "GOSHA RUBCHINSKIY", "JIL SANDER","JUUNJ",
-        "KENZO", "KIDSUPER", "LOEWE", "LEMAIRE", "MAISON MARGIELA", 
-        "MAISON MIHARA YASUHIRO", "PALM ANGELS", "POST ARCHIVE FACTION", 
-        "REPRESENT", "REMAGINE", "RHUDE", "RICK OWENS", "RICK OWENS DRKSHDW", "SACAI", "STONE ISLAND", "TAION", "THUG CLUB", 
-        "VOWELS", "WE11DONE", "WILLY CHAVARRIA", "WOOYOUNGMI", "UNDERCOVER",
-        "VEJA", "WALES BONNER", "SONG FOR THE MUTE", "Y-3","WALD","HOUSE OF ERRORS","MM6 MAISON MARGIELA","UGG","HOKA","PHANTACI", "ANN DEMEULEMEESTER", "ADIDAS ORIGINALS"
-    ]
-    
+    """Blocks a misspelt vendor, warns on a new one, passes a known one (Case-Sensitive)."""
     print("🏢 Validating Vendor names (Case-Sensitive)...")
-    error_found = False
-    for idx, row in df.iterrows():
-        actual_vendor = str(row.get("Vendor", "")).strip()
-        if actual_vendor not in approved_vendors:
-            print(f"❌ INVALID VENDOR - Row {get_excel_row(idx)}: '{actual_vendor}'")
-            error_found = True
-            
-    if error_found:
+    known = known_vendors()
+    results = vendor_check.check_vendors(df, known)
+    for r, rows in results:
+        if r.status == "new":
+            print(f"🆕 NEW VENDOR - Rows {rows[:10]}: '{r.vendor}'")
+            st.warning(f"🆕 {r.message} (rows {', '.join(map(str, rows[:10]))})")
+    if known.degraded:
+        note = "; ".join(f"{k}: {v}" for k, v in known.provenance.items() if v != "live")
+        print(f"⚠️ Vendor list incomplete - {note}")
+        st.warning(f"⚠️ Vendor list is incomplete, so a correct new brand may show as new or "
+                   f"a misspelling may be missed. {note}")
+    blocks = [(r, rows) for r, rows in results if r.status == "block"]
+    for r, rows in blocks:
+        print(f"❌ INVALID VENDOR - Rows {rows[:10]}: '{r.vendor}'")
+        st.error(f"❌ {r.message} (rows {', '.join(map(str, rows[:10]))})")
+    if blocks:
         st.error("\n🛑 Vendor casing or naming error. Please fix before proceeding.")
-        st.stop()   
+        st.stop()
     print("✅ Vendor validation passed.")
 # Check Size scale
 def validate_size_scale(df):

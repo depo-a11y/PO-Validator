@@ -3,3 +3,5 @@ pandas
 pdfplumber
 pytest
 streamlit
+google-auth
+requests
