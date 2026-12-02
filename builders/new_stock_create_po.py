@@ -10,6 +10,7 @@ EXPECTED_TAGS = str(REPO_ROOT / "expected_tags.xlsx")
 
 sys.path.insert(0, str(REPO_ROOT))
 from typo_check import validate_typos
+import vendor_check
 
 
 def report_typos(df):
@@ -34,29 +35,20 @@ def get_excel_row(index):
     return index + 2
 
 def validate_vendors(df):
-    """Strictly validates Vendor names against the approved list (Case-Sensitive)."""
-    approved_vendors = [
-        "ALEXANDER MCQUEEN", "ALAIA", "AMI PARIS", "AMIRI", "AUTRY", "BALENCIAGA", 
-        "BALMAIN", "CASABLANCA", "NOIR KEI NINOMIYA", "CFCL", "CHLOE", "DIESEL", 
-        "DOUBLET", "DOVER STREET MARKET", "DROLE DE MONSIEUR", "ENTIRE STUDIOS", "EGONLAB", 
-        "FENG CHEN WANG", "FEAR OF GOD", "FEAR OF GOD ESSENTIALS", "GOSHA RUBCHINSKIY", "JIL SANDER", 
-        "KENZO", "KIDSUPER", "LOEWE", "LEMAIRE", "MARK GONG", "MAISON MARGIELA", 
-        "MAISON MIHARA YASUHIRO", "PALM ANGELS", "POST ARCHIVE FACTION", 
-        "REPRESENT", "REMAGINER", "RHUDE", "RICK OWENS", "RICK OWENS x Moncler", 
-        "RICK OWENS DRKSHDW", "SACAI", "STONE ISLAND", "TAION", "THUG CLUB", 
-        "VOWELS", "WE11DONE", "WILLY CHAVARRIA", "WOOYOUNGMI", "UNDERCOVER",
-        "VEJA", "WALES BONNER", "SONG FOR THE MUTE", "Y-3", "HOKA", "ANN DEMEULEMEESTER", "ADIDAS ORIGINALS"
-    ]
-    
+    """Blocks a misspelt vendor, warns on a new one, passes a known one (Case-Sensitive)."""
     print("🏢 Validating Vendor names (Case-Sensitive)...")
-    error_found = False
-    for idx, row in df.iterrows():
-        actual_vendor = str(row.get("Vendor", "")).strip()
-        if actual_vendor not in approved_vendors:
-            print(f"❌ INVALID VENDOR - Row {get_excel_row(idx)}: '{actual_vendor}'")
-            error_found = True
-            
-    if error_found:
+    known = vendor_check.load_known(vendor_check.config_from(os.environ))
+    if known.degraded:
+        print("⚠️ Vendor list incomplete - " + "; ".join(
+            f"{k}: {v}" for k, v in known.provenance.items() if v != "live"))
+    results = vendor_check.check_vendors(df, known)
+    for r, rows in results:
+        if r.status == "new":
+            print(f"🆕 NEW VENDOR - Rows {rows[:10]}: {r.message}")
+    blocks = [(r, rows) for r, rows in results if r.status == "block"]
+    for r, rows in blocks:
+        print(f"❌ INVALID VENDOR - Rows {rows[:10]}: {r.message}")
+    if blocks:
         sys.exit("\n🛑 Vendor casing or naming error. Please fix before proceeding.")
     print("✅ Vendor validation passed.")
 

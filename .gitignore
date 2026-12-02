@@ -1,2 +1,4 @@
 __pycache__/
 *.pyc
+.streamlit/secrets.toml
+vendor_folder_map.local.json
