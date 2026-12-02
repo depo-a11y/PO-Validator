@@ -37,14 +37,17 @@ def get_excel_row(index):
 def validate_vendors(df):
     """Blocks a misspelt vendor, warns on a new one, passes a known one (Case-Sensitive)."""
     print("🏢 Validating Vendor names (Case-Sensitive)...")
-    known = vendor_check.load_known(vendor_check.config_from(os.environ))
+    cfg = vendor_check.config_from(vendor_check.secrets_file(), os.environ)
+    known = vendor_check.load_known(cfg)
     if known.degraded:
         print("⚠️ Vendor list incomplete - " + "; ".join(
             f"{k}: {v}" for k, v in known.provenance.items() if v != "live"))
-    results = vendor_check.check_vendors(df, known)
+    results = vendor_check.check_vendors(df, known, lambda v: vendor_check.web_lookup(v, cfg))
     for r, rows in results:
         if r.status == "new":
             print(f"🆕 NEW VENDOR - Rows {rows[:10]}: {r.message}")
+    for reason in dict.fromkeys(r.web_error for r, _ in results if r.web_error):
+        print(f"⚠️ Online brand check unavailable - {reason}")
     blocks = [(r, rows) for r, rows in results if r.status == "block"]
     for r, rows in blocks:
         print(f"❌ INVALID VENDOR - Rows {rows[:10]}: {r.message}")
