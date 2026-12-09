@@ -57,7 +57,7 @@ APPROVED_SCALES = [
 COLUMNS_IN_ORDER = [
     "Command", "Title", "Vendor", "Type", "Tags", "Body HTML", "Status", "Published", "Option1 Name", "Option1 Value",
     "Option2 Name", "Option2 Value", "Variant SKU", "Variant Barcode", "Variant Price", "Variant Compare At Price", "Variant Cost",
-    "Inventory Available: Defective", "Inventory Available: Marais Men - Chadstone",
+    "Inventory Available: Defective",
     "Inventory Available: Marais Men - QV", "Inventory Available: Marais Women - Bourke", "Inventory Available: Marais Women - QV",
     "Inventory Available: Photoshoot", "Inventory Available: Warehouse", "Variant Inventory Tracker",
     "Metafield: my_fields.manufacture_code", "Metafield: my_fields.supplier_code [single_line_text_field]",
@@ -75,13 +75,13 @@ OPTIONAL_COLS = [
     "Variant Metafield: Variant.gtin [single_line_text_field]",
     "Variant HS Code",
     "Inventory Available: Defective",
-    "Inventory Available: Marais Men - Chadstone", "Inventory Available: Marais Men - QV",
+    "Inventory Available: Marais Men - QV",
     "Inventory Available: Marais Women - Bourke", "Inventory Available: Marais Women - QV",
     "Inventory Available: Photoshoot", "Inventory Available: Warehouse",
     "Variant Inventory Tracker", "Variant Metafield: Variant.cost_price [single_line_text_field]"
 ]
 
-INVENTORY_COLS = ["Inventory Available: Defective", "Inventory Available: Marais Men - Chadstone", "Inventory Available: Marais Men - QV", "Inventory Available: Marais Women - Bourke", "Inventory Available: Marais Women - QV", "Inventory Available: Photoshoot", "Inventory Available: Warehouse"]
+INVENTORY_COLS = ["Inventory Available: Defective", "Inventory Available: Marais Men - QV", "Inventory Available: Marais Women - Bourke", "Inventory Available: Marais Women - QV", "Inventory Available: Photoshoot", "Inventory Available: Warehouse"]
 
 
 class ValidationStop(Exception):
