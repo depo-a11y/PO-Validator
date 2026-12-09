@@ -41,6 +41,14 @@ def _finalize(tmp_path, po, checker):
     return service.finalize(po, svc._catalog(tmp_path), svc._cfg(), when=svc.WHEN, vendors=checker)
 
 
+def _named(calls):
+    """config_from's arguments by name. Never assert on os.environ or st.secrets themselves: pytest's diff prints them."""
+    import streamlit as st
+    names = {id(os.environ): "environ", id(st.secrets): "st.secrets"}
+    return [names.get(id(m), "{}" if isinstance(m, dict) and not m else "other") for c in calls for m in c] \
+        if len(calls) == 1 else [f"{len(calls)} calls"]
+
+
 def _vendor_rows(checks):
     return [c for c in checks if c["Check"] in vendors.CHECKS]
 
@@ -170,7 +178,7 @@ def test_the_command_line_default_reads_the_secrets_file_then_the_environment(tm
     z, checks, _ = service.finalize(_po(tmp_path, new="MAISON MARGEILA"), svc._catalog(tmp_path), svc._cfg(),
                                     when=svc.WHEN)
     assert z is None and [c for c in service.fails(checks) if c["Check"] == vendors.CHECK]
-    assert seen == [({}, os.environ)]
+    assert _named(seen) == ["{}", "environ"]
 
 
 def test_the_page_checker_reads_config_as_the_validator_does(monkeypatch):
@@ -179,7 +187,7 @@ def test_the_page_checker_reads_config_as_the_validator_does(monkeypatch):
     monkeypatch.setattr(vc, "config_from", lambda *m: seen.append(m) or {})
     monkeypatch.setattr(vendors, "_page", {})
     checker = PAGE_CHECKER()
-    assert isinstance(checker, vendors.Checker) and seen == [(os.environ, st.secrets)]
+    assert isinstance(checker, vendors.Checker) and _named(seen) == ["environ", "st.secrets"]
     results, known = checker(pd.DataFrame({"Vendor": ["MAISON MARGIELA"]}))
     assert [r.status for r, _ in results] == ["ok"]
 
@@ -197,3 +205,10 @@ def test_the_page_escapes_vendor_text_in_its_errors_and_warnings(tmp_path, monke
     assert err == f"**{vendors.CHECK}**: " + vc.markdown_escape(fail["Detail"])
     assert "\\*\\*BOLD\\*\\*" in err and "\\[x\\]\\(http" in err
     assert vc.markdown_escape(warn["Detail"]) in [w.value for w in at.warning]
+
+
+def test_no_vendor_config_key_or_secrets_file_reaches_a_test():
+    """Names only in the message: a failure here must never print a value."""
+    leaked = [k for k in vc.CONFIG_KEYS if k in os.environ]
+    assert not leaked, leaked
+    assert vc.secrets_file() == {}
