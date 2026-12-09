@@ -105,8 +105,14 @@ def col_letter(header, name):
 
 
 FORMULA_CHECK = "The PO holds values, not formulas"
+PO_SHEET = "Sheet1"   # the draft's PO tab; finalize reads it by name, so a tab dragged in front of it is never read
+SHEET_CHECK = f"The PO is on its {PO_SHEET} tab"
 PASTE_VALUES = ("The tool reads only values and plain cell copies like =P2, never a sum or a calculation. In "
                 "Excel: select the whole sheet, Copy, then Paste Special > Values, save, and upload the PO again.")
+
+
+class SheetError(ValueError):
+    """The workbook has no tab of the name asked for. str() names the tabs it has and the fix."""
 
 
 class FormulaError(ValueError):
@@ -208,9 +214,13 @@ def scan(ws):
 def read_po(path, sheet=None):
     """Read a PO buy sheet. Returns (header, rows); each row is a dict keyed by
     header (unheaded columns keyed '_col<N>'), plus '_row' (Excel row number)
-    and '_raw' (cell values as stored, formulas unresolved). Raises FormulaError as scan() does."""
+    and '_raw' (cell values as stored, formulas unresolved). Raises FormulaError as scan() does. sheet: the tab to read
+    by name, raising SheetError when the workbook has none of that name; None reads the first tab."""
     wb = openpyxl.load_workbook(path)
-    header, cells = scan(wb[sheet] if sheet else wb.worksheets[0])
+    if sheet is not None and sheet not in wb.sheetnames:
+        raise SheetError(f"the workbook has no '{sheet}' tab (its tabs: {', '.join(wb.sheetnames)}). The PO is read "
+                         f"from the tab named '{sheet}' only: give the PO tab that name again, and upload it again")
+    header, cells = scan(wb[sheet] if sheet is not None else wb.worksheets[0])
     keys = [h if h is not None else f"_col{i + 1}" for i, h in enumerate(header)]
     raw = cells[0]
     rows = []
@@ -223,7 +233,7 @@ def read_po(path, sheet=None):
     return header, rows
 
 
-def write_po(path, header, rows, review=None, checks=None, fills=None, title="Sheet1", raw=False, currency="EUR",
+def write_po(path, header, rows, review=None, checks=None, fills=None, title=PO_SHEET, raw=False, currency="EUR",
              extra=None, brand=None):
     """rows: list of dicts keyed like read_po. fills: {(row_index, key): colour}. Wholesale Price and Total Order
     are formatted in `currency`, the brand's cost currency. extra: {sheet name: rows} written after Checks. brand:

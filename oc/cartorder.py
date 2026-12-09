@@ -294,6 +294,7 @@ def cart_signals(po_path):
     one is enough: a PO drafted before the header marker existed, or one whose columns were renamed back, still
     carries the other two. A PO with none of them is read as an order confirmation's."""
     import openpyxl
+    from .poxlsx import PO_SHEET
     try:
         wb = openpyxl.load_workbook(po_path, read_only=True)
     except Exception:
@@ -302,11 +303,12 @@ def cart_signals(po_path):
     try:
         if not wb.worksheets:
             return []
-        first = next(wb.worksheets[0].iter_rows(max_row=1, values_only=True), ())
+        po = wb[PO_SHEET] if PO_SHEET in wb.sheetnames else wb.worksheets[0]   # finalize reads the PO tab by name
+        first = next(po.iter_rows(max_row=1, values_only=True), ())
         src = po_source(first)
         if src:
             out.append(("header", src))
-        for ws in wb.worksheets[1:]:
+        for ws in [w for w in wb.worksheets if w is not po]:
             for row in ws.iter_rows(values_only=True):
                 texts = [v for v in row if isinstance(v, str)]
                 hit = next((m.group(1) for t in texts for m in [UNCONFIRMED_TEXT.match(t)] if m), None)

@@ -2698,6 +2698,24 @@ MUTANTS += [   # round 10j (re-check 2026-11-19-buyer-1): entities decoded after
 ]
 
 
+MUTANTS += [   # finalize reads the PO from its Sheet1 tab by name (plan T1.0)
+    ("oc/finalize.py", "        header, rows = read_po(po_path, sheet=PO_SHEET)", "        header, rows = read_po(po_path)",
+     "Sheet1: finalize reads the first tab"),
+    ("oc/finalize.py", "        _, rows = read_po(po_path, sheet=PO_SHEET)", "        _, rows = read_po(po_path)",
+     "Sheet1: the run name reads the season from the first tab"),
+    ("oc/poxlsx.py", "    if sheet is not None and sheet not in wb.sheetnames:", "    if False:",
+     "Sheet1: a missing tab is a KeyError, not the named refusal"),
+    ("oc/poxlsx.py", "    header, cells = scan(wb[sheet] if sheet is not None else wb.worksheets[0])",
+     "    header, cells = scan(wb.worksheets[0])", "Sheet1: read_po ignores the tab it is given"),
+    ("oc/finalize.py", """    except SheetError as e:
+        checks.append(dict(Check=SHEET_CHECK, Result="FAIL", Detail=str(e)))
+        return _refuse_or_write(checks, writers, out_prefix)
+""", "", "Sheet1: a missing tab crashes finalize"),
+    ("oc/cartorder.py", "        po = wb[PO_SHEET] if PO_SHEET in wb.sheetnames else wb.worksheets[0]",
+     "        po = wb.worksheets[0]", "Sheet1: the cart header is looked for on the first tab"),
+]
+
+
 def digest(p):
     return hashlib.md5(p.read_bytes()).hexdigest()
 

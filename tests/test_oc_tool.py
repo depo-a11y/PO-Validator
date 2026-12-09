@@ -151,6 +151,7 @@ def _hand_po(path, cat_rows):
     header = poxlsx.PO_HEADER
     wb = openpyxl.Workbook()
     ws = wb.active
+    ws.title = poxlsx.PO_SHEET   # finalize reads the PO tab by name, as Excel and Sheets name a first tab
     ws.append(header)
     for r in cat_rows:
         poxlsx.append_text(ws, [r.get(h) if h else None for h in header])  # as the tool writes a PO: text stays text

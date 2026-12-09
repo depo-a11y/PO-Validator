@@ -43,7 +43,7 @@ def test_finalize_fails_a_po_with_formulas_naming_each_column_once_and_says_past
     assert fails[0]["Check"] == poxlsx.FORMULA_CHECK, checks
     detail = fails[0]["Detail"]
     cost = poxlsx.col_letter(poxlsx.PO_HEADER, "Variant Cost")
-    assert f"sheet Sheet, column {cost} (Variant Cost): rows 2-3" in detail   # openpyxl's default sheet name
+    assert f"sheet {poxlsx.PO_SHEET}, column {cost} (Variant Cost): rows 2-3" in detail
     assert detail.count("Variant Cost") == 1
     assert "Paste Special" in detail and "Values" in detail
     assert fails[-1]["Check"].startswith("All or nothing")

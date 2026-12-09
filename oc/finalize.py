@@ -56,7 +56,7 @@ import pandas as pd
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
-from .poxlsx import (read_po, FormulaError, FORMULA_CHECK, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, AUD_FMT, money_format,
+from .poxlsx import (read_po, FormulaError, FORMULA_CHECK, SheetError, SHEET_CHECK, PO_SHEET, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, AUD_FMT, money_format,
                      write_table, write_frame, append_text)
 from .draft import PRICE_CHECK
 from .brand import hold_row
@@ -145,7 +145,10 @@ def run(po_path, brand, catalog, out_prefix, vendors=None):
 
     checks, writers = [run_check(out_prefix)], []
     try:
-        header, rows = read_po(po_path)
+        header, rows = read_po(po_path, sheet=PO_SHEET)
+    except SheetError as e:
+        checks.append(dict(Check=SHEET_CHECK, Result="FAIL", Detail=str(e)))
+        return _refuse_or_write(checks, writers, out_prefix)
     except FormulaError as e:
         checks.append(dict(Check=FORMULA_CHECK, Result="FAIL", Detail=str(e)))
         return _refuse_or_write(checks, writers, out_prefix)
@@ -222,7 +225,7 @@ def _season(rows, picked, catalog):
 def po_season(po_path):
     """The season most rows of a PO carry, '' when none can be read (names a step-2 run; finalize checks it)."""
     try:
-        _, rows = read_po(po_path)
+        _, rows = read_po(po_path, sheet=PO_SHEET)
     except Exception:
         return ""
     have = collections.Counter(_s(r.get(SEASON)) for r in rows if _cmd(r) in ("NEW", "MERGE"))
