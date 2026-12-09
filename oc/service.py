@@ -2,7 +2,7 @@
 
     draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, reader=None)
         -> (po_xlsx_bytes | None, review_df, checks)
-    finalize(po_path, catalog_path, brand_cfg, when=None) -> (zip_bytes | None, checks, gate_errors_df)
+    finalize(po_path, catalog_path, brand_cfg, when=None, vendors=None) -> (zip_bytes | None, checks, gate_errors_df)
 
 Same steps as `python -m oc draft` and `python -m oc finalize`. Inputs are paths;
 everything written goes to a temporary folder and comes back as bytes, so
@@ -615,12 +615,13 @@ def draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, 
 
 
 # ---- step 2 --------------------------------------------------------------------
-def finalize(po_path, catalog_path, brand_cfg, when=None):
+def finalize(po_path, catalog_path, brand_cfg, when=None, vendors=None):
     """Checked PO -> (zip of the upload and delivery files | None, checks, PU-new gate errors).
 
     All or nothing: if any check FAILs there is no zip at all. `when` names the run: pass the
     same value to zip_name(file_prefix(brand_cfg, when)) so the zip carries the run id too. A config on hold is
-    refused before anything is read."""
+    refused before anything is read. `vendors` is the vendor checker (oc/vendors.py); None reads the app's
+    secrets file and the environment."""
     held = brandm.hold_row(brand_cfg)
     if held:
         return None, [held], pd.DataFrame()
@@ -631,7 +632,7 @@ def finalize(po_path, catalog_path, brand_cfg, when=None):
         except catm.CatalogError as e:
             return None, [_check("Catalog export has the columns the tool needs", "FAIL", str(e))], pd.DataFrame()
         try:
-            checks = finalizem.run(po_path, brand_cfg, cat, os.path.join(tmp, prefix))
+            checks = finalizem.run(po_path, brand_cfg, cat, os.path.join(tmp, prefix), vendors)
         except Exception as e:
             return None, [_check("The PO can be read", "FAIL", f"{type(e).__name__}: {e}")], pd.DataFrame()
         checks = [dict(c, Detail=str(c["Detail"]).replace(tmp + os.sep, "")) for c in checks]

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from oc import brand as brandm, catalog as catm, service  # noqa: E402
+from oc import brand as brandm, catalog as catm, service, vendors as vendorsm  # noqa: E402
 from oc.agent import explain as explainm  # noqa: E402
 from oc.agent import describe as describem  # noqa: E402
 from oc.cartorder import REFUSED_CHECK  # noqa: E402
@@ -185,7 +185,14 @@ def checks_table(checks):
 
 def show_fails(checks):
     for c in service.fails(checks):
-        st.error(f"**{c['Check']}**: {c['Detail']}")
+        detail = vendorsm.vc.markdown_escape(c["Detail"]) if c["Check"] in vendorsm.CHECKS else c["Detail"]
+        st.error(f"**{c['Check']}**: {detail}")
+
+
+def show_vendor_warnings(checks):
+    for c in checks:
+        if c["Check"] in vendorsm.CHECKS and c["Result"] == "WARN":
+            st.warning(vendorsm.vc.markdown_escape(c["Detail"]))
 
 
 def explain_or_note(explain, path, checks):
@@ -503,7 +510,7 @@ if st.button("Make upload files", type="primary", disabled=bool(need2)):
             with tempfile.TemporaryDirectory(prefix="oc-page-") as tmp:
                 po_path = save(tmp, safe_name(po_up.name), po_up.getvalue())
                 zbytes, checks, errors = service.finalize(po_path, save(tmp, "catalog.csv", S["catalog"][1]), cfg,
-                                                          when=when)
+                                                          when=when, vendors=vendorsm.streamlit_checker())
                 prefix = service.run_prefix(po_path, cfg, when)
             S["final"] = dict(zip=zbytes, checks=checks, errors=errors, file=service.zip_name(prefix),
                               run=prefix.rstrip("-"),
@@ -516,6 +523,7 @@ if st.button("Make upload files", type="primary", disabled=bool(need2)):
 if S.get("final"):
     f = S["final"]
     st.caption(f"Checked {f['made_from']}.")
+    show_vendor_warnings(f["checks"])
     if f["zip"] is None:
         st.error(f"No files were made: {len(service.fails(f['checks']))} check(s) failed. Fix these in the PO, "
                  "save it and upload it again.")

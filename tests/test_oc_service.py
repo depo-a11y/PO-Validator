@@ -204,7 +204,7 @@ def test_finalize_gives_no_zip_and_the_fails_when_a_gate_fails(tmp_path):
 
 
 def test_finalize_refuses_even_if_files_were_left_behind(tmp_path, monkeypatch):
-    def leaky_run(po_path, brand, catalog, out_prefix):
+    def leaky_run(po_path, brand, catalog, out_prefix, vendors=None):
         for name in finalizem.OUTPUTS:
             open(out_prefix + name, "wb").write(b"x")
         return [dict(Check="A gate", Result="FAIL", Detail="broken")]

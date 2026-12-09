@@ -8,6 +8,8 @@ leave a half set of importable files behind.
 PU-description  the NEW products' house descriptions (Variant SKU, Command UPDATE, Body HTML), imported after PU-new
          has created them (oc/descimport.py); a description that fails its gate is left out with a WARN and never
          stops the other files.
+Vendor   every NEW and MERGE row's Vendor through the validator's vendor_check (oc/vendors.py): a misspelt or
+         unconfirmed vendor is a FAIL, a new one found online a WARN. run_gate's fixed list is not used.
 PU-new   NEW rows through validator_core.run_gate, the same gate as app.py, plus
          blocks on a Title still holding a raw colour/fabric/style code and on a
          blank Option1 (what an unreviewed draft leaves behind).
@@ -59,6 +61,7 @@ from .poxlsx import (read_po, FormulaError, FORMULA_CHECK, CODE, MADE_IN, SEASON
 from .draft import PRICE_CHECK
 from .brand import hold_row
 from . import descimport
+from . import vendors as vendorsm
 from .util import blank, cost_currency, norm_code, norm_size, money, slug
 
 REPO = Path(__file__).resolve().parent.parent
@@ -130,7 +133,7 @@ def _r2(v):
     return None if v is None else round(v, 2)
 
 
-def run(po_path, brand, catalog, out_prefix):
+def run(po_path, brand, catalog, out_prefix, vendors=None):
     held = hold_row(brand)
     if held:
         return [held]   # a config on hold: nothing read, nothing written
@@ -156,6 +159,7 @@ def run(po_path, brand, catalog, out_prefix):
     if problem:
         checks.append(dict(Check=SEASON_CHECK, Result="FAIL", Detail=problem))
     brand = dict(brand, season=season)
+    checks += vendorsm.checks(new + merge, vendorsm.default() if vendors is None else vendors)
 
     from .cartorder import finalize_refusal
     refused = finalize_refusal(po_path, header, new, brand)   # from a cart: PU-new only; a missing column: FAIL
@@ -285,7 +289,8 @@ def _pu_new(new, brand, catalog, core, out_prefix):
     if os.path.exists(report):
         os.remove(report)
     try:
-        df, errors, typos = core.run_gate(df, template_file=str(REPO / "expected_tags.xlsx"), report_path=report)
+        df, errors, typos = core.run_gate(df, template_file=str(REPO / "expected_tags.xlsx"), report_path=report,
+                                       vendors=False)
     except core.ValidationStop as e:
         out.append(dict(Check="PU-new passes the po-validator gate (validator_core.run_gate)", Result="FAIL",
                         Detail=f"{e} {e.rows[:5]}"))

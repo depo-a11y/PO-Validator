@@ -394,14 +394,16 @@ def run_transformations(df, template_file=EXPECTED_TAGS):
     return df
 
 
-def run_gate(df, template_file=EXPECTED_TAGS, report_path=None, typo_check=True):
+def run_gate(df, template_file=EXPECTED_TAGS, report_path=None, typo_check=True, vendors=True):
     """The whole Gate A in app.py's order, for callers with no UI.
 
     Returns (processed_df, errors, typo_rows). Raises ValidationStop on a hard
     stop. `errors` is the margin/title list app.py turns into
     VALIDATION_ERRORS_REPORT.xlsx; a non-empty list means the sheet does not pass.
+    vendors=False leaves the vendors to the caller (oc finalize runs vendor_check, as app.py does).
     """
-    validate_vendors(df)
+    if vendors:
+        validate_vendors(df)
     validate_duplicate_skus(df)
     validate_cost_currency_format(df)
     df = run_transformations(df, template_file)
