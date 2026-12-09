@@ -9,7 +9,7 @@ PU-description  the NEW products' house descriptions (Variant SKU, Command UPDAT
          has created them (oc/descimport.py); a description that fails its gate is left out with a WARN and never
          stops the other files.
 Vendor   every NEW and MERGE row's Vendor through the validator's vendor_check (oc/vendors.py): a misspelt or
-         unconfirmed vendor is a FAIL, a new one found online a WARN. run_gate's fixed list is not used.
+         unconfirmed vendor is a FAIL, a new one found online a WARN.
 PU-new   NEW rows through validator_core.run_gate, the same gate as app.py, plus
          blocks on a Title still holding a raw colour/fabric/style code and on a
          blank Option1 (what an unreviewed draft leaves behind).
@@ -289,8 +289,7 @@ def _pu_new(new, brand, catalog, core, out_prefix):
     if os.path.exists(report):
         os.remove(report)
     try:
-        df, errors, typos = core.run_gate(df, template_file=str(REPO / "expected_tags.xlsx"), report_path=report,
-                                       vendors=False)
+        df, errors, typos = core.run_gate(df, template_file=str(REPO / "expected_tags.xlsx"), report_path=report)
     except core.ValidationStop as e:
         out.append(dict(Check="PU-new passes the po-validator gate (validator_core.run_gate)", Result="FAIL",
                         Detail=f"{e} {e.rows[:5]}"))

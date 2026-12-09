@@ -23,18 +23,6 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 EXPECTED_TAGS = "expected_tags.xlsx"
 
-APPROVED_VENDORS = [
-    "ALEXANDER MCQUEEN", "ALAIA", "AMI PARIS", "AMIRI", "AUTRY", "BALENCIAGA",
-    "BALMAIN", "CASABLANCA", "NOIR KEI NINOMIYA", "CFCL", "CHLOE", "DIESEL",
-    "DOUBLET", "DROLE DE MONSIEUR", "DSM KEI NINOMIYA", "ENTIRE STUDIOS", "EGONLAB",
-    "FENG CHEN WANG", "FEAR OF GOD", "FEAR OF GOD ESSENTIALS", "GOSHA RUBCHINSKIY", "JIL SANDER", "JUUNJ",
-    "KENZO", "KIDSUPER", "LOEWE", "LEMAIRE", "MAISON MARGIELA",
-    "MAISON MIHARA YASUHIRO", "PALM ANGELS", "POST ARCHIVE FACTION",
-    "REPRESENT", "REMAGINE", "RHUDE", "RICK OWENS", "RICK OWENS DRKSHDW", "SACAI", "STONE ISLAND", "TAION", "THUG CLUB",
-    "VOWELS", "WE11DONE", "WILLY CHAVARRIA", "WOOYOUNGMI", "UNDERCOVER",
-    "VEJA", "WALES BONNER", "SONG FOR THE MUTE", "Y-3", "WALD", "HOUSE OF ERRORS", "MM6 MAISON MARGIELA", "UGG", "HOKA", "PHANTACI"
-]
-
 APPROVED_SCALES = [
     "CLOTHING WOMEN’S IT/FR",
     "ONE_SIZE",
@@ -99,20 +87,6 @@ def get_excel_row(index):
 
 def _tags_path(template_file):
     return template_file if os.path.exists(template_file) else str(HERE / os.path.basename(template_file))
-
-
-def validate_vendors(df):
-    """Strictly validates Vendor names against the approved list (Case-Sensitive)."""
-    print("🏢 Validating Vendor names (Case-Sensitive)...")
-    bad = []
-    for idx, row in df.iterrows():
-        actual_vendor = str(row.get("Vendor", "")).strip()
-        if actual_vendor not in APPROVED_VENDORS:
-            print(f"❌ INVALID VENDOR - Row {get_excel_row(idx)}: '{actual_vendor}'")
-            bad.append({"Row": get_excel_row(idx), "Vendor": actual_vendor})
-    if bad:
-        raise ValidationStop("\n🛑 Vendor casing or naming error. Please fix before proceeding.", bad)
-    print("✅ Vendor validation passed.")
 
 
 def validate_size_scale(df):
@@ -394,16 +368,14 @@ def run_transformations(df, template_file=EXPECTED_TAGS):
     return df
 
 
-def run_gate(df, template_file=EXPECTED_TAGS, report_path=None, typo_check=True, vendors=True):
+def run_gate(df, template_file=EXPECTED_TAGS, report_path=None, typo_check=True):
     """The whole Gate A in app.py's order, for callers with no UI.
 
     Returns (processed_df, errors, typo_rows). Raises ValidationStop on a hard
     stop. `errors` is the margin/title list app.py turns into
     VALIDATION_ERRORS_REPORT.xlsx; a non-empty list means the sheet does not pass.
-    vendors=False leaves the vendors to the caller (oc finalize runs vendor_check, as app.py does).
+    Vendors are the caller's: app.py and oc finalize run vendor_check.
     """
-    if vendors:
-        validate_vendors(df)
     validate_duplicate_skus(df)
     validate_cost_currency_format(df)
     df = run_transformations(df, template_file)

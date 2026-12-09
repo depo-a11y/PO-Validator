@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 import test_oc_describe as td
-import validator_core
+import vendor_check
 from oc import catalog as catm, descimport, describe, finalize, history as histm, poxlsx, service
 
 BRAND = dict(td.BRAND, vendor="ACME STUDIO")
@@ -22,7 +22,7 @@ FAMILY = {td.LOAFER: "BLACK", td.TOTE: "BEIGE"}
 
 @pytest.fixture(autouse=True)
 def acme_is_approved(monkeypatch):
-    monkeypatch.setattr(validator_core, "APPROVED_VENDORS", list(validator_core.APPROVED_VENDORS) + ["ACME STUDIO"])
+    monkeypatch.setattr(vendor_check, "SEED_VENDORS", vendor_check.SEED_VENDORS | {"ACME STUDIO"})
 
 
 def reviewed(tmp_path, edit=None, brand=BRAND, d=None, cart=td.cart):

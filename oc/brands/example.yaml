@@ -2,7 +2,7 @@
 # *.local.yaml is gitignored: cost multipliers, history paths and price data are
 # commercial and must never be committed while this repo is public.
 # A top-level key not shown here fails the load, naming it.
-vendor: EXAMPLE BRAND          # exactly as in validator_core.APPROVED_VENDORS
+vendor: EXAMPLE BRAND          # exactly as the store writes it (Shopify vendor, store style); finalize checks it
 adapter: otb                   # OC reader. Built-in, one layout each: otb (Maison Margiela/MM6), admilano (AD
                                # Milano), adidas (adidas AG), fog (Fear of God), thugclub (THUG CLUB Corp.
                                # proforma invoices; needs oc_label), joor (the JOOR order print of any brand;

@@ -37,7 +37,6 @@ def test_low_margin_is_an_error_not_a_stop():
 
 
 @pytest.mark.parametrize("over,needle", [
-    ({"Vendor": "Maison Margiela"}, "Vendor"),
     ({"Type": "WOMEN SHOES TABI"}, "INVALID PRODUCT TYPE"),
     ({"Metafield: my_fields.manufacture_code": "S99WZ0004P0004"}, "Brand Color ID"),
     ({"Variant Metafield: Variant.cost_price [single_line_text_field]": "100 EUR"}, "Cost currency"),
@@ -81,3 +80,9 @@ def test_sub_category_is_the_whole_remainder(ptype, sub):
     r = df.iloc[0]
     assert (r["Metafield: custom.gender [single_line_text_field]"], r["Metafield: custom.category [single_line_text_field]"],
             r["Metafield: custom.sub_category [single_line_text_field]"]) == (ptype.split()[0], ptype.split()[1], sub)
+
+
+def test_run_gate_leaves_vendors_to_the_caller():
+    """app.py and oc finalize run vendor_check; the gate's own fixed list is gone (tests/test_oc_vendors.py)."""
+    core.run_gate(_sheet(Vendor="Maison Margiela"), typo_check=False)
+    assert not hasattr(core, "APPROVED_VENDORS") and not hasattr(core, "validate_vendors")

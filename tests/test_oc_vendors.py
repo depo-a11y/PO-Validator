@@ -84,6 +84,13 @@ def test_a_misspelt_new_vendor_is_a_fail_with_did_you_mean_and_no_files(tmp_path
     assert asked == []   # a near-miss blocks without searching
 
 
+def test_a_vendor_in_the_wrong_case_is_a_fail(tmp_path, lookups):
+    lookups(found=True)
+    z, checks, _ = _finalize(tmp_path, _po(tmp_path, new="Maison Margiela"), _checker())
+    (fail,) = [c for c in service.fails(checks) if c["Check"] == vendors.CHECK]
+    assert z is None and "Did you mean 'MAISON MARGIELA'?" in fail["Detail"]
+
+
 def test_a_misspelt_vendor_on_merge_rows_only_is_a_fail(tmp_path, lookups):
     lookups(found=True)
     z, checks, _ = _finalize(tmp_path, _po(tmp_path, merge="RICK OWEN"), _checker())
