@@ -95,7 +95,7 @@ LAYOUTS = {"otb": "the OTB layout (Maison Margiela, MM6)", "admilano": "the AD M
            "p3m": "the \"#3xxxxxx\" ordering-platform layout (Willy Chavarria, Gosha Rubchinskiy, Maison MIHARA "
                   "YASUHIRO, Amiri)",
            "sportlux": "the Sportlux layout (Palm Angels)",
-           "stoneisland": "the Sportswear Company S.p.A. layout (Stone Island)"}
+           "stoneisland": "the Sportswear Company S.p.A. layouts (Stone Island OC PDF and order export)"}
 
 
 def fixed_reader_row(name):

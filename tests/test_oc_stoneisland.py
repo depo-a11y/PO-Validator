@@ -122,3 +122,121 @@ def test_a_config_must_name_the_label(tmp_path):
     with pytest.raises(brandm.BrandError, match="oc_label"):
         brandm.from_text(text, "test")
     assert brandm.from_text(text + "oc_label: STONE ISLAND\n", "test")["adapter"] == "stoneisland"
+
+
+# ---- the ERP order export (.xlsx), on tests/si_export_synth.py ----------------------------------------------------
+import si_export_synth as X  # noqa: E402
+
+
+@pytest.fixture
+def export(tmp_path):
+    def make(**kw):
+        return X.si_export(str(tmp_path / "Orders_02-01-2099_99001.xlsx"), **kw)
+    return make
+
+
+def test_the_export_is_read_with_cancelled_lines_left_out_and_named(export):
+    docs = si.parse_checked(export())
+    (d,) = docs
+    t = si.totals(docs)
+    assert (t["lines"], t["units"], t["value"]) == (4, 14, 3790)
+    assert (d["doc"], d["season"], d["label"], d["currency"], d["date"]) == \
+        ("99001", "F/W 99", "STONE ISLAND", "EUR", "02/01/2099")
+    assert [l["line_no"] for l in d["lines"]] == [1, 2, 4, 5]
+    assert d["cancelled"] == [dict(line_no=9, product="ZZS99Z900505ZP005", colour="ZC003", qty=4, value=800)]
+    assert "1 line(s) flagged Cancelled were left out, 4 units, EUR 800.00 (row 9 ZZS99Z900505ZP005 ZC003)" in \
+        d["notes"][0]
+    assert d["recomputed"] and otb.gate_problems(docs) == []
+
+
+def test_export_lines_carry_both_code_forms_and_the_sizes_ordered_only(export):
+    l = lines(si.parse_checked(export()))[1]
+    assert (l["model"], l["style"], l["style_alt"], l["fabric"], l["colour"], l["colour_name"]) == \
+        ("ZZS99Z900101", "Z900101", "ZZS99Z900101", "ZP001", "ZC001", "BLACK")
+    assert l["sizes"] == {"S": 2, "M": 3, "L": 1} and l["size_run"] == X.RTW
+    assert (l["qty"], l["price"], l["line_value"], l["product_class"], l["carryover"]) == (6, 100.0, 600, "CARDIGAN",
+                                                                                          True)
+    assert code_for(BRAND, l["style"], l["fabric"], l["colour"]) == "Z900101ZP001 ZC001"
+    assert code_for(BRAND, l["style"], l["fabric"], l["colour"], BRAND["join_key_alt"], l["style_alt"]) == \
+        "ZZS99Z900101ZP001 ZC001"
+
+
+@pytest.mark.parametrize("season,words,want", [("20991", "SPRING / SUMMER", "S/S 99"), ("20992", "FALL / WINTER",
+                                                                                         "F/W 99")])
+def test_the_export_s_season_code_and_words_give_the_store_season(export, season, words, want):
+    assert si.parse_checked(export(season=season, season_words=words))[0]["season"] == want
+
+
+def _set(**kv):
+    return lambda r: r.update(kv)
+
+
+def _on(size, **kv):
+    return lambda r: r.update(kv) if r["Row"] == 1 and r["Size"] == size else None
+
+
+@pytest.mark.parametrize("kw,want", [
+    (dict(season="20991"), "do not agree on a season"),
+    (dict(season="2099"), "do not agree on a season"),
+    (dict(edit=_on("M", Value=301)), "3 x 100 = 300.00 != line value 301"),
+    (dict(edit=_on("M", **{"Disc.%": "10"})), "a discount"),
+    (dict(edit=_on("M", **{"Value net Disc.": 270})), "a discount"),
+    (dict(edit=_on("M", Price=90, Value=270, **{"Value net Disc.": 270})), "more than one product, colour, price"),
+    (dict(edit=_on("M", Color="ZC009")), "more than one product, colour, price"),
+    (dict(edit=_on("M", Cancelled=1)), "more than one product, colour, price"),
+    (dict(edit=_on("M", Size="S")), "a size twice"),
+    (dict(edit=_on("M", Qty="3")), "is not a number"),
+    (dict(edit=_on("M", Qty=1.5, Value=150, **{"Value net Disc.": 150})), "is not a number"),
+    (dict(edit=_on("M", Cancelled=2)), "not a yes or no"),
+    (dict(edit=_on("M", **{"Disabled Product": 1})), "Disabled"),
+    (dict(edit=_on("M", **{"Gender descr.": "WOMAN"})), "men's lines only"),
+    (dict(edit=_on("M", Product="ZZS99Z900101ZP009")), "do not make one model"),
+    (dict(edit=_on("M", **{"Style ST3K": "ZZS99Z900199"})), "do not make one model"),
+    (dict(edit=_on("M", Product="ZZS99Z900199ZP001", **{"Style ST3K": "ZZS99Z900199"})), "do not make one model"),
+    (dict(edit=lambda r: r.update({"Order #": 99002}) if r["Row"] == 5 else None), "2 values of Order #"),
+    (dict(edit=lambda r: r.update(Currency="USD") if r["Row"] == 5 else None), "2 values of Currency"),
+    (dict(drop=("Cancelled",)), "not Stone Island's order export"),
+    (dict(lines=[X.LINES[-1]]), "no line of the order is left"),
+])
+def test_export_faults_hold_the_order(export, kw, want):
+    with pytest.raises(otb.GateError) as e:
+        si.parse_checked(export(**kw))
+    assert any(want in str(p) for p in e.value.problems), e.value.problems
+
+
+def test_a_line_of_no_units_is_left_out_and_said(export):
+    d = si.parse_checked(export(lines=X.LINES[:1] + [(3, "Z9009", "09", "VEST", "ZP009", "ZC001", "BLACK", X.RTW, {}, 50,
+                                                      False, 0)]))[0]
+    assert [l["line_no"] for l in d["lines"]] == [1] and "row 3 ZZS99Z900909ZP009 ZC001 orders no units" in d["notes"][0]
+
+
+def test_the_service_reads_the_export_warns_it_is_not_the_confirmation_and_holds_it_to_label_and_currency(export):
+    path = export()
+    cfg = {k: v for k, v in BRAND.items() if k != "oc_supplier"}
+    docs, checks, _ = service.read_oc(path, cfg)
+    assert docs and not service.fails(checks) and "order export (.xlsx)" in checks[0]["Detail"]
+    warn = {c["Check"]: c["Detail"] for c in checks if c["Result"] == "WARN"}
+    assert "not its Order Confirmation" in warn[service.SOURCE_CHECK]
+    assert "flagged Cancelled" in warn[service.NOTES_CHECK] and "export prints none" in warn[service.TOTALS_CHECK]
+    for wrong in (dict(oc_label=["OTHER LABEL"]), dict(oc_supplier=["SPORTSWEAR COMPANY S.P.A."])):
+        docs, checks, _ = service.read_oc(path, dict(cfg, **wrong))
+        (f,) = service.fails(checks)
+        assert docs is None and f["Check"] == service.IDENTITY_CHECK
+    docs, checks, _ = service.read_oc(export(label="OTHER LINE"), cfg)
+    assert docs is None and service.fails(checks)[0]["Check"] == service.IDENTITY_CHECK
+    docs, checks, _ = service.read_oc(path, dict(cfg, cost_currency="USD"))
+    assert docs is None and service.fails(checks)[0]["Check"] == service.CURRENCY_CHECK
+
+
+def test_a_pdf_read_is_not_called_an_export_and_another_file_kind_is_refused(good, tmp_path):
+    assert si.reader_warnings(si.parse_checked(good)) == []
+    other = tmp_path / "order.csv"
+    other.write_text("a,b\n")
+    with pytest.raises(otb.GateError, match="takes the Order Confirmation .pdf or the order export .xlsx"):
+        si.parse_checked(str(other))
+
+
+def test_the_export_s_season_is_checked_against_the_season_picked(export):
+    (d,) = si.parse_checked(export())
+    assert draft.printed_season_rows([d], dict(BRAND, season="F/W 99"))[0]["Result"] == "PASS"
+    assert draft.printed_season_rows([d], dict(BRAND, season="S/S 99"))[0]["Result"] == "WARN"

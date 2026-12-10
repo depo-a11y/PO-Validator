@@ -39,7 +39,7 @@ Margiela/MM6, `admilano` AD Milano, `adidas` adidas AG, `fog` Fear of God, `thug
 Corp. proforma invoices, `joor` the JOOR order print of any brand, `p3m` the "#3xxxxxx"
 ordering platform: Willy Chavarria, Gosha Rubchinskiy, Maison MIHARA YASUHIRO, Amiri, `sportlux` the Palm
 Angels distributor's order confirmations, `stoneisland` Sportswear Company S.p.A.'s Stone Island order
-confirmations), `sheet` (an OC sent
+confirmations, and its ERP order export .xlsx), `sheet` (an OC sent
 as a spreadsheet, read by the config's `sheet:` column mapping; oc/adapters/sheet.py) or `ai` (any
 layout, read by Claude; oc/adapters/ai.py). An `ai` brand must name `oc_supplier`
 (the company printed as the issuer on its OCs) and `join_key`; a `sheet` brand `join_key` and `sheet:`.

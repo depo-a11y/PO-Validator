@@ -24,7 +24,19 @@ Qty; a Total other than Taxable (a tax or charge) or any Giveaways amount is ref
 so is any amount in the Discount column.
 
 The document prints no HS code, barcode, origin or composition.
+
+The same reader takes Sportswear Company's ERP order export (.xlsx, "Orders_<date>_<order>.xlsx"): one row per size
+under one header row, with the order number, the season as a code and in words ("20272", "FALL / WINTER"), the line
+("STONE ISLAND"), the model in parts (season prefix "Model Anag.", Style, Varying; "Style ST3K" whole), Fabric, Color,
+Size, Qty, Price, Value, Disc.% and Value net Disc., and a Cancelled flag. It is the order as entered, not the brand's
+confirmation: the confirmation can still drop lines it will not produce, so every export says so in a WARN. A line
+flagged Cancelled is not ordered: it is left out and named, with its units and value, in the Checks. The gates are the
+PDF's: qty x price = value on every row, no discount, one order, season, line and currency per file, and every row of
+a line naming the same product, colour and price. The export prints no totals, so they are the lines' own and the
+Checks say so. Row numbers have gaps where lines were taken out of the proposal, so no gap is refused.
 """
+import datetime
+import os
 import re
 
 from .otb import FORMATS, GateError, NotLayout, eur, gate_problems, xc  # noqa: F401  (GateError re-exported)
@@ -327,8 +339,169 @@ def doc_label(d):
     return d.get("label")
 
 
+# ---- the ERP order export (.xlsx) --------------------------------------------------------------------------------
+EXPORT_HEADERS = ("Order #", "Date", "Season", "DescSeason", "Descr. Line", "Row", "Style", "Style Description",
+                  "Varying", "Fabric", "Fabric Description", "Model Anag.", "Color", "Color descr.", "Size", "Qty",
+                  "Price", "Value", "Disc.%", "Value net Disc.", "Currency", "Style ST3K", "Gender descr.",
+                  "Carryover", "Cancelled", "Disabled Product", "Product")
+EXPORT_SEASON = re.compile(r"20(\d\d)([12])")
+EXPORT_HALF = {"1": ("S/S", "SPRING / SUMMER", "SPRING/SUMMER"), "2": ("F/W", "FALL / WINTER", "FALL/WINTER")}
+EXPORT_KIND = "Order source"   # service.SOURCE_CHECK
+EXPORT_GENDER = "MAN"
+
+
+def _flag(v):
+    return {0: False, 1: True, False: False, True: True, "0": False, "1": True}.get(v)
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def parse_export(path):
+    """Parse a Sportswear Company (Stone Island) ERP order export. Returns (docs, problems)."""
+    import openpyxl
+
+    name = os.path.basename(path)
+    try:
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    except Exception as e:
+        return [], [NotLayout(f"{name}: not a readable .xlsx ({type(e).__name__})")]
+    rows = list(wb.worksheets[0].iter_rows(values_only=True)) if wb.worksheets else []
+    wb.close()
+    head = [str(h).strip() if h is not None else "" for h in (rows[0] if rows else ())]
+    missing = [h for h in EXPORT_HEADERS if head.count(h) != 1]
+    if missing:
+        return [], [NotLayout(f"{name}: not Stone Island's order export: header(s) {missing} missing or repeated")]
+    ix = {h: head.index(h) for h in EXPORT_HEADERS}
+    recs = [{h: r[i] if i < len(r) else None for h, i in ix.items()}
+            for r in rows[1:] if any(c not in (None, "") for c in r)]
+    if not recs:
+        return [], [NotLayout(f"{name}: an order export with no rows")]
+    problems = []
+    for h in ("Order #", "Season", "DescSeason", "Descr. Line", "Currency"):
+        vals = sorted({str(r[h]).strip() for r in recs})
+        if len(vals) != 1:
+            problems.append(NotLayout(f"{name}: {len(vals)} values of {h} ({', '.join(vals[:4])}); one order per file"))
+    if problems:
+        return [], problems
+    r0 = recs[0]
+    doc = str(r0["Order #"]).strip()
+    sm = EXPORT_SEASON.fullmatch(str(r0["Season"]).strip())
+    words = re.sub(r"\s+", " ", str(r0["DescSeason"]).strip().upper())
+    season = season_text = None
+    if not sm or words not in EXPORT_HALF[sm.group(2)][1:]:
+        problems.append(NotLayout(f"{doc}: season {r0['Season']!r} and {r0['DescSeason']!r} do not agree on a season"))
+    else:
+        half = EXPORT_HALF[sm.group(2)]
+        season, season_text = f"{half[0]} {sm.group(1)}", f"{half[2]} 20{sm.group(1)}"
+    date = r0["Date"]
+    d = dict(doc=doc, date=date.strftime("%d/%m/%Y") if isinstance(date, datetime.datetime) else None, lines=[],
+             pages=[], currency=str(r0["Currency"]).strip(), label=str(r0["Descr. Line"]).strip(), issuer=None,
+             season=season, season_text=season_text, season_code=str(r0["Season"]).strip(), gender=None,
+             source="order export", file=name, notes=[], cancelled=[],
+             recomputed=["the order's totals (the export prints none)"])
+    d["collection"] = " ".join(x for x in (d["label"], season_text) if x) or None
+    by_row = {}
+    for r in recs:
+        tag = f"{doc} row {r['Row']} {r['Product']} {r['Size']}"
+        qty, price, value, net = _num(r["Qty"]), _num(r["Price"]), _num(r["Value"]), _num(r["Value net Disc."])
+        if None in (qty, price, value, net) or qty < 0 or qty != int(qty):
+            problems.append(f"{tag}: Qty, Price, Value or Value net Disc. is not a number "
+                            f"({r['Qty']!r}, {r['Price']!r}, {r['Value']!r}, {r['Value net Disc.']!r})")
+            continue
+        if _num(r["Row"]) is None:
+            problems.append(f"{tag}: Row {r['Row']!r} is not a number")
+            continue
+        disc = str(r["Disc.%"] if r["Disc.%"] is not None else "0").strip()
+        if not re.fullmatch(r"0+(?:[.,]0+)?", disc) or abs(value - net) > 0.005:
+            problems.append(NotLayout(f"{tag}: a discount ({disc}%, value {value} net {net}) is in the order; the tool "
+                                      "takes no discount from an order, ask Colwyn"))
+        if abs(qty * price - value) > 0.005:
+            problems.append(f"{tag}: {int(qty)} x {price} = {qty * price:.2f} != line value {value}")
+        cancelled, disabled = _flag(r["Cancelled"]), _flag(r["Disabled Product"])
+        if cancelled is None or disabled is None or _flag(r["Carryover"]) is None:
+            problems.append(f"{tag}: Cancelled, Disabled Product or Carryover is {r['Cancelled']!r}, "
+                            f"{r['Disabled Product']!r}, {r['Carryover']!r}, not a yes or no")
+            continue
+        if disabled:
+            problems.append(NotLayout(f"{tag}: the product is Disabled in the order; ask Colwyn"))
+        if str(r["Gender descr."]).strip().upper() != EXPORT_GENDER:
+            problems.append(NotLayout(f"{tag}: gender {r['Gender descr.']!r}; the reader takes men's lines only, ask "
+                                      "Colwyn"))
+        model = str(r["Style ST3K"]).strip()
+        if model != f"{r['Model Anag.']}{r['Style']}{r['Varying']}" or not MODEL.fullmatch(model) \
+                or str(r["Product"]).strip() != model + str(r["Fabric"]).strip() \
+                or not CODE5.fullmatch(str(r["Fabric"]).strip()) or not CODE5.fullmatch(str(r["Color"]).strip()):
+            problems.append(f"{tag}: Style ST3K {model!r}, Product {r['Product']!r}, Fabric {r['Fabric']!r} and Color "
+                            f"{r['Color']!r} do not make one model")
+            continue
+        by_row.setdefault(int(r["Row"]), []).append(dict(r, Qty=int(qty), Price=price, _net=net, _cancelled=cancelled))
+    for n in sorted(by_row):
+        rs = by_row[n]
+        key = {(r["Product"], r["Color"], r["Price"], r["_cancelled"], _flag(r["Carryover"])) for r in rs}
+        sizes = [str(r["Size"]).strip() for r in rs]
+        if len(key) != 1 or len(set(sizes)) != len(sizes):
+            problems.append(f"{doc} row {n}: its size rows name more than one product, colour, price or flag, or a "
+                            "size twice")
+            continue
+        r = rs[0]
+        model, fabric, colour = str(r["Style ST3K"]).strip(), str(r["Fabric"]).strip(), str(r["Color"]).strip()
+        qty, value = sum(x["Qty"] for x in rs), round(sum(x["_net"] for x in rs), 2)
+        tag = f"row {n} {model}{fabric} {colour}"
+        if r["_cancelled"]:
+            d["cancelled"].append(dict(line_no=n, product=model + fabric, colour=colour, qty=qty, value=value))
+            continue
+        if not qty:
+            d["notes"].append(f"{doc} {tag} orders no units and was left out")
+            continue
+        desc = str(r["Style Description"] or "").strip() or None
+        d["lines"].append(dict(
+            line_no=n, style=model[SEASON_PREFIX:], style_alt=model, model=model, fabric=fabric, colour=colour,
+            colour_code=colour, colour_name=str(r["Color descr."] or "").strip() or None, product_class=desc,
+            description=desc, fabrication=str(r["Fabric Description"] or "").strip() or None, um=None,
+            sizes={str(x["Size"]).strip(): x["Qty"] for x in rs if x["Qty"]}, size_run=sizes, qty=qty,
+            price=float(r["Price"]), line_value=value, carryover=_flag(r["Carryover"]), deliver_from=None,
+            deliver_to=None, page=None))
+    if d["cancelled"]:
+        c = d["cancelled"]
+        d["notes"].append(f"{doc}: {len(c)} line(s) flagged Cancelled were left out, {sum(x['qty'] for x in c)} units, "
+                          f"{d['currency']} {sum(x['value'] for x in c):,.2f} ("
+                          + ", ".join(f"row {x['line_no']} {x['product']} {x['colour']}" for x in c[:8])
+                          + (" and more" if len(c) > 8 else "") + ")")
+    d["total_qty"] = sum(l["qty"] for l in d["lines"])
+    d["net"] = d["gross"] = round(sum(l["line_value"] for l in d["lines"]), 2)
+    out = [d] if d["lines"] else []
+    if not out:
+        problems.append(NotLayout(f"{doc}: no line of the order is left to read"))
+    return out, problems + gate_problems(out)
+
+
+def reader_row(brand_cfg):
+    return ("read by the built-in reader for Sportswear Company's Stone Island layouts: the Order Confirmation PDF by "
+            "its text's position, or the ERP order export (.xlsx) by its column headers; no AI was used")
+
+
+def reader_warnings(docs):
+    """[(check, detail)]: a WARN for each order read from the ERP order export, which is not the confirmation."""
+    return [(EXPORT_KIND, f"{d['doc']} was read from Stone Island's order export ({d['file']}), not its Order "
+                          "Confirmation: the confirmation can still drop lines it will not produce, or change them. "
+                          "Check the draft against the Order Confirmation when it comes.")
+            for d in docs if d.get("source") == "order export"]
+
+
+def parse_any(path):
+    ext = os.path.splitext(str(path))[1].lower()
+    if ext == ".xlsx":
+        return parse_export(path)
+    if ext == ".pdf":
+        return parse(path)
+    return [], [NotLayout(f"{os.path.basename(str(path))}: Stone Island's reader takes the Order Confirmation .pdf or "
+                          "the order export .xlsx")]
+
+
 def parse_checked(pdf_path):
-    docs, problems = parse(pdf_path)
+    docs, problems = parse_any(pdf_path)
     if problems:
         raise GateError(problems)
     if not docs:

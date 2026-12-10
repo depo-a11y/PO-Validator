@@ -99,6 +99,11 @@ now off by Colwyn's rule of 2026-11-12.
   two manufacture-code forms: join_key "{style}{fabric} {colour}", join_key_alt "{style_alt}{fabric} {colour}"),
   checks the line numbers run without a gap and no order page is missing, and refuses a printed discount, Giveaways,
   or a Total other than Taxable. It prints no HS code, barcode, origin or composition.
+  The same reader takes Sportswear Company's ERP order export (.xlsx, one row per size): the order as entered, not the
+  confirmation, so every export draws an "Order source" WARN. Its season comes from the export's code and words
+  ("20272", "FALL / WINTER": F/W 27); a line flagged Cancelled is left out and named, with its units and value, in the
+  Checks; it prints no totals, so they are recomputed and said so. The export prints no issuer: a config that serves
+  both layouts names `oc_label` only.
 - OC spreadsheet: `adapter: sheet` reads a brand's OC sent as .xlsx, .xls (BIFF, or the HTML-table ".xls" some
   order desks export) or .csv, by the config's `sheet:` column mapping (see "Spreadsheet OCs" below).
 - Matching and identity keys, any reader, off unless set: `match_ignore` (separator characters such as "-_ " left
