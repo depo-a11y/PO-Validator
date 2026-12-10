@@ -92,7 +92,13 @@ now off by Colwyn's rule of 2026-11-12.
   ordering platform: Willy Chavarria, Gosha Rubchinskiy, Maison MIHARA YASUHIRO, Amiri, grid and SOSU inline
   layouts; `oc_supplier` is the selling company printed on page 1) and `sportlux` (the Palm Angels distributor's
   "Order Confirmation" PDFs, EUR, an ERP and an Excel template told apart by the table header; `oc_supplier` is
-  the issuer printed at the top, since they print no label).
+  the issuer printed at the top, since they print no label) and `stoneisland` (Sportswear Company S.p.A.'s Stone
+  Island order confirmations, EUR; `oc_label` is the label printed under Collection, STONE ISLAND). stoneisland gives
+  each quantity to the size cell above it by x position (a line whose run starts at S prints its cells further left),
+  returns the model without its 5-character season prefix as `style` and the whole model as `style_alt` (the store's
+  two manufacture-code forms: join_key "{style}{fabric} {colour}", join_key_alt "{style_alt}{fabric} {colour}"),
+  checks the line numbers run without a gap and no order page is missing, and refuses a printed discount, Giveaways,
+  or a Total other than Taxable. It prints no HS code, barcode, origin or composition.
 - OC spreadsheet: `adapter: sheet` reads a brand's OC sent as .xlsx, .xls (BIFF, or the HTML-table ".xls" some
   order desks export) or .csv, by the config's `sheet:` column mapping (see "Spreadsheet OCs" below).
 - Matching and identity keys, any reader, off unless set: `match_ignore` (separator characters such as "-_ " left

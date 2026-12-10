@@ -38,7 +38,8 @@ through an agency, whose issuer it shares with the agency's other brands, accept
 Margiela/MM6, `admilano` AD Milano, `adidas` adidas AG, `fog` Fear of God, `thugclub` THUG CLUB
 Corp. proforma invoices, `joor` the JOOR order print of any brand, `p3m` the "#3xxxxxx"
 ordering platform: Willy Chavarria, Gosha Rubchinskiy, Maison MIHARA YASUHIRO, Amiri, `sportlux` the Palm
-Angels distributor's order confirmations), `sheet` (an OC sent
+Angels distributor's order confirmations, `stoneisland` Sportswear Company S.p.A.'s Stone Island order
+confirmations), `sheet` (an OC sent
 as a spreadsheet, read by the config's `sheet:` column mapping; oc/adapters/sheet.py) or `ai` (any
 layout, read by Claude; oc/adapters/ai.py). An `ai` brand must name `oc_supplier`
 (the company printed as the issuer on its OCs) and `join_key`; a `sheet` brand `join_key` and `sheet:`.
@@ -116,7 +117,7 @@ OPTIONAL += ["sku_prefix_from", "season"]   # season: picked per run since 2026-
 KEYS = set(DEFAULTS) | set(REQUIRED) | set(OPTIONAL)
 
 # built-in readers, one per known layout (oc/adapters/<name>.py)
-FIXED = ("otb", "admilano", "adidas", "fog", "thugclub", "joor", "p3m", "sportlux")
+FIXED = ("otb", "admilano", "adidas", "fog", "thugclub", "joor", "p3m", "sportlux", "stoneisland")
 FIXED += ("sheet",)   # built-in too: a spreadsheet OC of any layout, read by the brand config's sheet: mapping
 ADAPTERS = FIXED + ("ai",)
 JOIN_FIELDS = ("style", "fabric", "colour", "colour_code")
@@ -151,6 +152,8 @@ FIXED_NEEDS = {
     "p3m": {"oc_supplier": "oc_supplier: the company printed at the top left of this brand's order confirmations, "
                            "beside 'Order number #3...' (e.g. SOSU CO.,LTD. for Maison MIHARA YASUHIRO); one reader "
                            "serves every brand on that ordering platform"},
+    "stoneisland": {"oc_label": "oc_label: the label printed under 'Collection' on this brand's order confirmations "
+                                "(STONE ISLAND); Sportswear Company S.p.A. issues them for more than one line"},
     "sportlux": {"oc_supplier": "oc_supplier: the issuer printed at the top of this brand's OCs (Sportlux General "
                                 "Trading FZCO); its OCs print no label, so the issuer is what holds the config to them"},
 }
