@@ -303,7 +303,8 @@ def _catalog(tmp_path):
     return base._write_catalog(tmp_path / "catalog.csv", rows, base.CAT_COLS)
 
 
-@pytest.mark.parametrize("ai_read,source,colour", [(True, AI_NEW_SIZE, "red"), (False, "OC", "green")])
+@pytest.mark.parametrize("ai_read,source,colour", [(True, AI_NEW_SIZE, "red"),
+                                                (False, "OC, a size name the brand does not use", "amber")])
 def test_an_ordered_size_the_live_product_lacks(tmp_path, ai_read, source, colour):
     docs = base._docs()
     if ai_read:

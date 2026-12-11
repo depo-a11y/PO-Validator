@@ -335,8 +335,9 @@ def test_a_new_size_outside_a_live_product_s_size_system_is_amber_and_warned(tmp
         ws = openpyxl.load_workbook(io.BytesIO(po))["Sheet1"]
         r = next(i for i in range(2, ws.max_row + 1) if ws.cell(i, poxlsx.PO_HEADER.index("Option2 Value") + 1).value == new)
         assert ws.cell(r, poxlsx.PO_HEADER.index("Option2 Value") + 1).fill.fgColor.rgb.endswith("FFEB9C")
-    else:
-        assert warn == [] and list(cell["Source"]) == ["OC"]
+    else:   # 43 is a size no live product of the brand carries, TALL XXL is in no size system: amber, not off-run
+        from oc.resolve import UNKNOWN_SIZE
+        assert warn == [] and list(cell["Source"]) == [UNKNOWN_SIZE]
 
 
 # ---- two orders of one product ----------------------------------------------------------------------------------

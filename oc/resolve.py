@@ -31,13 +31,14 @@ AI_NEW_SIZE = "OC (AI read), size not live"   # an AI-read size the live product
 CART_OC = "cart, not confirmed"   # a quantity or price read from a cart drafted before its OC (oc/cartorder.py): amber
 PRIOR = "prior PO"   # a NEW retail price typed into the PO drafted from the cart, carried to the OC's draft: amber
 OFF_RUN = "OC, outside the live size run"   # a new size in another size system than the live product's: amber
+UNKNOWN_SIZE = "OC, a size name the brand does not use"   # in no size system, or on no live product of the brand: amber
 AI_DRAFT = "AI-drafted, check"   # a NEW title, colour words or colour family drafted by AI: never green
 GENDERS = ("MEN", "WOMEN", "UNISEX")
 # A colour description is copied into a title; anything outside these is a garbled export ('Peach Pur}e').
 CLEAN_COLOUR = re.compile(r"[^\w\s/&'.,()+-]")
 COLOUR = {"OC": GREEN, AI_OC: AMBER, AI_NEW_SIZE: RED, NEEDED: RED, "catalog": GREEN, "cart": AMBER, "history": AMBER,
           AI_DRAFT: AMBER,
-          "rule": AMBER, "guess": RED, CART_OC: AMBER, PRIOR: AMBER, OFF_RUN: AMBER}
+          "rule": AMBER, "guess": RED, CART_OC: AMBER, PRIOR: AMBER, OFF_RUN: AMBER, UNKNOWN_SIZE: AMBER}
 RANK = {GREEN: 0, AMBER: 1, RED: 2}
 TOOL_DRAFT = "tool draft, check"   # a NEW product's house description drafted from order-time facts (oc/describe.py)
 COLOUR[TOOL_DRAFT] = AMBER

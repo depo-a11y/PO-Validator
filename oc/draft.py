@@ -16,11 +16,11 @@ from .catalog import TWIN, vendor_key
 from . import cartorder, housestyle
 from . import describe
 from .poxlsx import PO_HEADER, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, review_row, col_letter
-from .resolve import Resolver, COLOUR, AMBER, GREEN, AI_OC, AI_NEW_SIZE, OFF_RUN, NO_RRP, split_code, worse
+from .resolve import Resolver, COLOUR, AMBER, GREEN, AI_OC, AI_NEW_SIZE, OFF_RUN, UNKNOWN_SIZE, NO_RRP, split_code, worse
 
 PRICE_CHECK = "Every NEW row has a retail price"
 from .util import norm_code, norm_size, sort_sizes, size_key, size_system, fmt_money, cost_currency, slug, store_sizes, \
-    size_clashes, one_name_per_size
+    size_clashes, one_name_per_size, size_alias
 from .brand import GENDERS, prefix_mark, season_order
 import re   # noqa: E402 (printed_season)
 
@@ -44,11 +44,25 @@ def _live_size_names(R, code, vendor):
                     if v["size"]:
                         names.setdefault(v["size"], f"live sibling {p['title']}")
         sib.append(names)
+    return sib, _brand_sizes(R, vendor)
+
+
+def _brand_sizes(R, vendor):
+    """{size name: live products of the brand carrying it}."""
     counts = collections.Counter()
     for p in R.cat.products.values():
         if p["status"].upper() != "ARCHIVED" and vendor_key(p.get("vendor")) == vendor_key(vendor):
             counts.update({v["size"] for v in p["variants"] if v["size"]})
-    return sib, counts
+    return counts
+
+
+UNKNOWN_SIZE_CHECK = "Every ordered size is a size name the brand uses"
+
+
+def _unknown_size(size, names):
+    """True for a size in no size system (T.36, 37⅓; IT 42 is a number), or one no live product of the brand carries
+    under any name of that size (size_alias) when it has any."""
+    return size_system(size_alias(size)) is None or bool(names) and size_alias(size) not in {size_alias(n) for n in names}
 
 
 def _to_store_sizes(l, known, size_map, quorum=None):
@@ -66,6 +80,11 @@ def _to_store_sizes(l, known, size_map, quorum=None):
                 l["id_printed"].setdefault((field, t), []).append(norm_size(s))
             l[field] = ids
     l["sizes_norm"], l["size_notes"] = store_sizes(l["sizes_norm"], known, size_map, quorum)
+    for s, why in (l.get("scaled") or {}).items():
+        if s in l["size_notes"]:
+            l["size_notes"][s] = f"{why}; {l['size_notes'][s]}"
+        elif s in l["sizes_norm"]:
+            l["size_notes"][s] = why
 
 
 def oc_lines(docs, brand=None):
@@ -86,7 +105,30 @@ def oc_lines(docs, brand=None):
                             gender=l.get("gender") or d.get("gender"), sizes_norm=sizes,
                             gender_from=f"{d['doc']} line {l['line_no']}" if l.get("gender") else
                             f"the document {d['doc']}" if d.get("gender") else None))
+            _scale(out[-1], brand)
     return out
+
+
+def _scale(l, brand):
+    """The brand's size_scale on a line printing one of its marks: every size under its order gender's store name,
+    the printed names kept in l["scaled"] ({store size: why}). Every consumer of oc_lines then reads store names."""
+    scale = (brand or {}).get("size_scale")
+    if not scale or not any(w in s for s in l["sizes_norm"] for w in scale["when"]):
+        return
+    gender, g_from = order_gender(l, brand)
+    m = scale["maps"].get(gender)
+    if not m:
+        return
+    sizes, l["scaled"] = {}, {}
+    for s, q in l["sizes_norm"].items():
+        t = m.get(s, s)
+        sizes[t] = sizes.get(t, 0) + q
+        if t != s:
+            l["scaled"][t] = f"printed {s}, by the brand's size_scale for {gender} ({g_from})"
+    l["sizes_norm"] = sizes
+    for _, field, _ in ID_COLS:
+        if l.get(field):
+            l[field] = {m.get(norm_size(s), norm_size(s)): x for s, x in l[field].items()}
 
 
 def join_alt(lines, catalog, ignore=""):
@@ -180,7 +222,8 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
         row[key] = value
         cells.append((len(rows), key, value, source, detail))
 
-    pending, off_run, twins = [], [], []
+    pending, off_run, twins, unknown = [], [], [], []
+    brand_sizes = _brand_sizes(R, brand.get("vendor"))
     if merged:
         checks.append(dict(Check="One product per code: lines of one code at one price merged", Result="INFO",
                            Detail="; ".join(merged)))
@@ -242,6 +285,11 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
                     cell(row, "Option2 Value", size, OFF_RUN, f"ordered size outside the live product's run ({runs}): "
                          "a second size system on one product? Check the size map before importing")
                     off_run.append(f"{code} {size} on {title} (live {runs})")
+                elif _unknown_size(size, brand_sizes):
+                    cell(row, "Option2 Value", size, UNKNOWN_SIZE, f"ordered size the live product does not have, and "
+                         f"{_why_unknown(size)}: map it (size_map, size_scale) or check it against the OC before "
+                         "importing")
+                    unknown.append(f"{code} {size} on {title} (live {', '.join(sort_sizes(live))})")
                 else:
                     cell(row, "Option2 Value", size, "OC", "ordered size the live product does not have")
                 if v:
@@ -322,8 +370,14 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             cell(row, "Option1 Name", brand["option1_name"], "rule", "house option order")
             cell(row, "Option1 Value", fam, f_src, f_why)
             cell(row, "Option2 Name", brand["option2_name"], "rule", "house option order")
-            cell(row, "Option2 Value", size, *(("rule", l["size_notes"][size]) if size in l["size_notes"] else
-                                               ("OC", "ordered size") if size in l["sizes_norm"] else (run_src, run_why)))
+            if size in l["sizes_norm"] and _unknown_size(size, brand_sizes):
+                cell(row, "Option2 Value", size, UNKNOWN_SIZE, f"ordered size, and {_why_unknown(size)}: map it "
+                     "(size_map, size_scale) or check it against the OC before importing")
+                unknown.append(f"{code} {size} on NEW {title}")
+            else:
+                cell(row, "Option2 Value", size, *(("rule", l["size_notes"][size]) if size in l["size_notes"] else
+                                                   ("OC", "ordered size") if size in l["sizes_norm"] else
+                                                   (run_src, run_why)))
             sku, s_, why = R.next_sku(sku_gender(ptype))
             cell(row, "Variant SKU", sku, s_, why)
             cell(row, "Variant Price", price, p_src, p_why)
@@ -364,6 +418,10 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
     if off_run:
         checks.append(dict(Check="New sizes on live products stay in their size run", Result="WARN",
                            Detail="; ".join(off_run)))
+    if unknown:
+        checks.append(dict(Check=UNKNOWN_SIZE_CHECK, Result="WARN", Detail=(
+            f"{len(unknown)} ordered size(s) are in no size system or on no live product of the brand, so each mints "
+            "a SKU under a name the store does not use (amber in the sheet): " + "; ".join(unknown))))
     if twins:
         checks.append(dict(Check=TWIN_CHECK, Result="WARN", Detail=(
             f"{len(twins)} line(s) of a style live as both a MEN and a WOMEN product: every unit went to the listing "
@@ -595,6 +653,10 @@ def _number_same_names(pending, R):
             n["title"] = [f"{title} {k}", n["title"][1] if n.get("ai") else "rule",
                           f"{n['title'][2]}; ' {k}' keeps it apart from {apart} (house style for a same-named "
                           "product, brand title_style_number)"]
+
+
+def _why_unknown(size):
+    return "is in no size system" if size_system(size_alias(size)) is None else "no live product of the brand carries it"
 
 
 def _off_run(size, live):

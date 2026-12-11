@@ -132,6 +132,7 @@ OPTIONAL = ["oc_supplier", "oc_label", "oc_style_prefix", "join_key", "join_key_
             "colour_codes", "colour_spelling", "heel_codes", "subcategory_types", "title_prefixes", "sheet",
             "source_kind", "hold", "price_round"]   # price_round: retired 2026-11-12, still in old configs, dropped
 OPTIONAL += ["colour_codes_confirmed_new", "title_spelling", "code_prefix"]   # NEW codes the buyer confirmed are not a live colour under another code
+OPTIONAL += ["size_scale"]   # a second size scale printed on some lines (EU thirds), mapped per order gender
 OPTIONAL += ["sku_prefix_from", "season"]   # season: picked per run since 2026-11-16; an old config's is dropped
 
 KEYS = set(DEFAULTS) | set(REQUIRED) | set(OPTIONAL)
@@ -181,6 +182,29 @@ FIXED_NEEDS = {
 
 HOLD_CHECK = "Brand config is not on hold"
 
+
+
+def _size_scale(v, source):
+    """size_scale: {when: [marks], MEN: {printed: store}, WOMEN: {...}}. A line printing any size that holds one of
+    the marks takes its order gender's map for every size it prints (MM6's thirds-scale sneakers: 37⅓ -> 6); a line
+    without one keeps its printed names (MM6's whole-EU sneakers stay 36-46). None when the config has none."""
+    if not v:
+        return None
+    bad = (f"{source}: size_scale is 'when: [marks]' (the printed text that says a line is on this scale, e.g. ⅓) and "
+           f"one 'printed size: store size' table per gender ({', '.join(GENDERS)}), got {v!r}")
+    if not isinstance(v, Mapping) or not set(v) - {"when"} or not set(v) <= {"when", *GENDERS}:
+        raise BrandError(bad)
+    when = v.get("when")
+    if not isinstance(when, list) or not when or not all(isinstance(w, str) and w.strip() for w in when):
+        raise BrandError(bad)
+    maps = {}
+    for g in set(v) - {"when"}:
+        m = v[g]
+        if not isinstance(m, Mapping) or not m or not all(isinstance(x, (str, int, float)) and not isinstance(x, bool)
+                                                          and str(x).strip() for kv in m.items() for x in kv):
+            raise BrandError(bad)
+        maps[g] = {norm_size(k): norm_size(x) for k, x in m.items()}
+    return dict(when=[w.strip() for w in when], maps=maps)
 
 def hold_row(cfg):
     """The FAIL row naming the reason when the config is on hold (`hold`), else None."""
@@ -475,6 +499,7 @@ def _reader_keys(cfg, data, source):
         raise BrandError(f"{source}: size_map is a list of 'printed size: store size' lines, each a word or number "
                          f"(e.g. 31x34: 31), got {sizes!r}")
     cfg["size_map"] = {norm_size(k): norm_size(v) for k, v in sizes.items()}
+    cfg["size_scale"] = _size_scale(cfg.get("size_scale"), source)
     if cfg["adapter"] == "sheet":
         from .adapters import sheet
         bad = sheet.check_mapping(cfg.get("sheet"), cfg)
