@@ -1,8 +1,8 @@
 """Compare a drafted PO with a hand-built one (the answer key) and with the OC."""
 import collections
 
-from .draft import oc_lines
-from .poxlsx import read_po, CODE
+from .draft import oc_lines, key_by_line
+from .poxlsx import read_po, CODE, OC_LINE
 from .util import code_match, cost_currency, norm_size, norm_code, size_key, size_match
 
 
@@ -10,8 +10,14 @@ def _norm(v):
     return " ".join(str(v or "").split()).casefold()
 
 
+def _key(r):
+    """A PO row's code, or, while a FLAG row's code is blank, its OC line (as key_by_line keyed the line)."""
+    ref = str(r.get(OC_LINE) or "").strip()
+    return norm_code(r[CODE]) or (f"({ref})" if ref else "")
+
+
 def compare(draft_rows, hand_rows, docs, allow_price=(), brand=None):
-    lines = oc_lines(docs, brand)
+    lines = key_by_line(oc_lines(docs, brand), draft_rows, lambda r: r[CODE], lambda r: r.get(OC_LINE))
     ign = (brand or {}).get("match_ignore") or ""
     drafted = {code_match(r[CODE], ign): norm_code(r[CODE]) for r in draft_rows}
     for l in lines:   # key each OC line the way the draft matched it: join_key, else join_key_alt, separators left out
@@ -28,7 +34,7 @@ def compare(draft_rows, hand_rows, docs, allow_price=(), brand=None):
     def qty(rows):   # by util.size_match: a size the draft renamed to the store's name meets its printed name
         c = collections.Counter()
         for r in rows:
-            c[(norm_code(r[CODE]), size_match(r["Option2 Value"], (brand or {}).get("size_map")))] += int(r.get("Order Qty") or 0)
+            c[(_key(r), size_match(r["Option2 Value"], (brand or {}).get("size_map")))] += int(r.get("Order Qty") or 0)
         return c
 
     res = {}
@@ -40,7 +46,7 @@ def compare(draft_rows, hand_rows, docs, allow_price=(), brand=None):
         res[f"{name}_value"] = round(sum(float(r.get("Total Order") or 0) for r in rows), 2)
         eur = {}
         for r in rows:
-            eur.setdefault(norm_code(r[CODE]), set()).add(float(r.get("Wholesale Price") or 0))
+            eur.setdefault(_key(r), set()).add(float(r.get("Wholesale Price") or 0))
         res[f"{name}_price_diff"] = sorted((c, sorted(v), oc_eur.get(c)) for c, v in eur.items()
                                            if any(abs(x - oc_eur.get(c, -1)) > 0.005 for x in v))
     dq, hq = qty(draft_rows), qty(hand_rows)

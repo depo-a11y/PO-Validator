@@ -100,7 +100,8 @@ class Resolver:
         self.type_disputes = []            # (code, level label, the Types siblings carry, the Type taken, its season)
         self.oc = {}                       # code -> OC line (with doc)
         for l in oc_lines or []:
-            self.oc[l["code"]] = l
+            if l["code"]:                  # a flagged line with its code left blank names no product
+                self.oc[l["code"]] = l
         self.cart = cart or {}
         self._cart_rows = self.cart.get("rows", {})
         self._next_sku = {}                # prefix -> the next number to try

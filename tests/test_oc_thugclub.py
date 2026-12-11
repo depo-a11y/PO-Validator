@@ -207,6 +207,12 @@ def test_a_page_after_the_totals_with_no_order_line_is_not_read(pdf):
     assert problems(pdf(extra_page=True)) == []
 
 
+def test_a_page_after_the_totals_with_no_text_layer_is_a_problem(pdf):
+    assert problems(pdf(extra_page="")) == [
+        "TCFW99P0001 p3: a page after the printed totals with no text layer (a scan?); this reader cannot tell whether "
+        "it holds order lines"]
+
+
 def test_a_page_after_the_totals_with_money_on_it_is_a_problem(pdf):
     assert problems(pdf(extra_page="Deposit due $1,000.00")) == [
         "TCFW99P0001 p3: a page after the printed totals that starts no new proforma invoice"]

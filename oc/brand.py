@@ -109,9 +109,11 @@ until a person rewrites it as NEW or MERGE. `placeholder_codes` (default TBU, TB
 prints before a style has one: such a line is flagged with its code blank. `flag_lines` is a list of
 `{code: <code>, reason: <text>}` or `{doc: <document number>, reason: <text>}`: every line whose code (its join_key or
 join_key_alt code, or its printed style) or whose document is the one given is flagged with that reason. A line whose
-colour the join_key needs a code for and `colour_codes` lacks is joined by join_key_alt when that finds one live
-product (an amber MERGE), else, with `colour_codes_live: true`, by the one live product of the same style whose colour
-is the printed colour name (an amber MERGE); otherwise, or when two such products are live, it is flagged.
+colour the join_key needs a code for and `colour_codes` lacks is joined by join_key_alt when that code is live (an
+exact code match: an amber MERGE); otherwise it is flagged, and with `colour_codes_live: true` the flag names the one
+live product of the same style titled in the printed colour as a possible match (a guess is never merged). A line
+with no colour, where the join_key needs a colour code, is flagged too. A FLAG row carries its OC line in the OC Line
+column, so complete and reconcile meet the code a person writes there with the line's quantities and price.
 """
 import copy
 import os
@@ -399,21 +401,6 @@ def is_placeholder(brand, style):
     """True for a printed style code that is a supplier's placeholder (placeholder_codes: TBU, TBC, TBA)."""
     return norm_code(style) in {norm_code(c) for c in (brand or {}).get("placeholder_codes",
                                                                          DEFAULTS["placeholder_codes"]) or ()}
-
-
-def unmapped_colours(brand, docs):
-    """OC colours the join_key needs a colour code for and colour_codes lacks, in OC order."""
-    tpl = (brand or {}).get("join_key") or DEFAULT_JOIN_KEY
-    if "colour_code" not in join_fields(tpl):
-        return []
-    codes = brand.get("colour_codes") or {}
-    out = []
-    for d in docs:
-        for l in d["lines"]:
-            c = str(l.get("colour") or "")
-            if norm_colour(c) not in codes and c not in out:
-                out.append(c)
-    return out
 
 
 def find(name, config_path=None):

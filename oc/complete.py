@@ -15,8 +15,8 @@ import openpyxl
 from openpyxl.utils import get_column_letter
 
 from . import cartorder
-from .draft import oc_lines, cart_checks, join_alt, money_matches, oc_value, place_unmapped
-from .poxlsx import (FILLS, CODE, MADE_IN, COST_PRICE, TITLE_TAG, SEASON, NEW_SALE, PO_FORMULA, FORMULA_CHECK,
+from .draft import oc_lines, cart_checks, join_alt, money_matches, oc_value, place_unmapped, key_by_line
+from .poxlsx import (OC_LINE, FILLS, CODE, MADE_IN, COST_PRICE, TITLE_TAG, SEASON, NEW_SALE, PO_FORMULA, FORMULA_CHECK,
                      FormulaError, scan, value_at, _ref, _target, referrers, write_table, review_row, clean_text,
                      as_text)
 from .poxlsx import DESCRIPTIONS
@@ -58,14 +58,12 @@ def _run(po_path, docs, brand, catalog, history, tag_lookup, out, price_override
     cur = cost_currency(brand)
     lines = oc_lines(docs, brand)
     join_alt(lines, catalog, brand.get("match_ignore") or "")
-    place_unmapped(lines, brand, catalog)   # a colour with no code: the live product the draft joined it to, else ''
+    place_unmapped(lines, brand, catalog)   # a colour with no code: join_key_alt's live code as the draft joined it
     if brand.get("match_ignore"):   # a code matched through match_ignore is the store's code on the PO's rows
         for l in lines:
             p = catalog.match(l["code"], brand["match_ignore"], order_gender(l, brand)[0])[0]
             if p is not None:
                 l["code"] = p["code"]
-    by_code = {l["code"]: l for l in lines if l["code"]}   # a flagged line's blank code names no row
-    R = Resolver(brand, catalog, history, tag_lookup, [l for l in lines if l["code"]], cart)
     wb = openpyxl.load_workbook(po_path)
     ws = wb.worksheets[0]
     _, sheet = scan(ws)   # the same refusal as read_po's, before a cell is read
@@ -79,6 +77,10 @@ def _run(po_path, docs, brand, catalog, history, tag_lookup, out, price_override
 
     def get(r, name):
         return value_at(sheet, r, col[name] - 1)
+
+    key_by_line(lines, data_rows, lambda r: get(r, CODE), lambda r: get(r, OC_LINE) if OC_LINE in col else None)
+    by_code = {l["code"]: l for l in lines if l["code"]}   # a flagged line's blank code names no row
+    R = Resolver(brand, catalog, history, tag_lookup, lines, cart)
 
     review = []
 
@@ -211,14 +213,17 @@ def _checks(ws, col, data_rows, get, lines, R, brand, catalog, tag_lookup, revie
         for s, q in l["sizes_norm"].items():
             oc_q[(l["code"], size_match(s, brand.get("size_map")))] += q   # a size the draft renamed meets its print
     rows = [{h: get(r, h) for h in col} | {"_row": r} for r in data_rows]
+
+    def key(x):   # a row whose code is still blank: its OC line, as key_by_line keyed the line
+        return norm_code(x[CODE]) or (f"({str(x[OC_LINE]).strip()})" if not blank(x.get(OC_LINE)) else "")
     po_q = collections.Counter()
     for x in rows:
-        po_q[(norm_code(x[CODE]), size_match(x["Option2 Value"], brand.get("size_map")))] += int(money(x["Order Qty"]) or 0)
+        po_q[(key(x), size_match(x["Option2 Value"], brand.get("size_map")))] += int(money(x["Order Qty"]) or 0)
     bad = sorted(k for k in set(oc_q) | set(po_q) if oc_q[k] != po_q[k])
     out.append(dict(Check="Qty per code+size equals the OC", Result="FAIL" if bad else "PASS",
                     Detail=f"{len(bad)} mismatches" + (f": {bad[:5]}" if bad else "")))
     units = sum(po_q.values())
-    value = sum((money(x["Order Qty"]) or 0) * oc_eur.get(norm_code(x[CODE]), money(x["Wholesale Price"]) or 0)
+    value = sum((money(x["Order Qty"]) or 0) * oc_eur.get(key(x), money(x["Wholesale Price"]) or 0)
                 for x in rows)   # the PO's quantities at the OC's unrounded prices; each row's price is checked below
     column = round(sum(money(x["Total Order"]) or 0 for x in rows), 2)   # rows rounded to the cent: shown only
     oc_units, oc_val = sum(oc_q.values()), oc_value(lines)
@@ -226,8 +231,8 @@ def _checks(ws, col, data_rows, get, lines, R, brand, catalog, tag_lookup, revie
                     Result="PASS" if units == oc_units and money_matches(value, oc_val) else "FAIL",
                     Detail=f"{units} units, {cur} {value:,.2f} at the OC's prices (OC {oc_units}, {cur} {oc_val:,.2f}); "
                            f"the Total Order column sums to {cur} {column:,.2f}"))
-    wrong = sorted({(norm_code(x[CODE]), money(x["Wholesale Price"])) for x in rows
-                    if abs((money(x["Wholesale Price"]) or 0) - oc_eur.get(norm_code(x[CODE]), -1)) > 0.005})
+    wrong = sorted({(key(x), money(x["Wholesale Price"])) for x in rows
+                    if abs((money(x["Wholesale Price"]) or 0) - oc_eur.get(key(x), -1)) > 0.005})
     out.append(dict(Check="Wholesale equals the OC on every row", Result="FAIL" if wrong else "PASS",
                     Detail=str(wrong) if wrong else f"{len(oc_eur)} codes"))
     tot = [x for x in rows if abs((money(x["Total Order"]) or 0) - (money(x["Order Qty"]) or 0) * (money(x["Wholesale Price"]) or 0)) > 0.005]

@@ -130,9 +130,12 @@ def parse(pdf_path):
             elif cur == "refused":
                 continue
             elif cur["_closed"]:
-                if any(MONEY.match(w["text"]) for w in words):   # a trailing page with no money on it (bank details)
+                if not words:   # a scan: nothing says it holds no order line
+                    problems.append(f"{cur['doc']} p{pno}: a page after the printed totals with no text layer (a "
+                                    "scan?); this reader cannot tell whether it holds order lines")
+                elif any(MONEY.match(w["text"]) for w in words):   # text and no money (bank details): no order line,
                     problems.append(f"{cur['doc']} p{pno}: a page after the printed totals that starts no new "
-                                    "proforma invoice")         # holds no order line, and is not read
+                                    "proforma invoice")             # and not read
                 continue
             if not words:
                 problems.append(f"{cur['doc']} p{pno}: no text layer on this page (a scan?); this reader reads the "

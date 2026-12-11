@@ -38,11 +38,11 @@ oc_label: EX                   # the label, for a reader that serves several: ot
 # join_key: "{style} {colour_code}"  # how the store's manufacture_code is built from an OC line, from {style},
                                # {fabric}, {colour}, {colour_code}. Default (otb): "{style}{fabric} {colour}"
 # colour_codes:                # {colour_code}: OC colour (any case) -> store colour code. A line whose colour
-#   GREY: GR                   # is missing here joins by join_key_alt when that finds a live product (an amber
-#   BLACK: BK                  # MERGE), else by colour_codes_live, else is drafted as a FLAG row for a person
-# colour_codes_live: true      # a colour missing from colour_codes joins the ONE live product of its style whose
-                               # title or colour option is the printed colour name (amber MERGE); none or several
-                               # is a FLAG row. Default false
+#   GREY: GR                   # is missing here joins by join_key_alt when that code is live (an amber MERGE),
+#   BLACK: BK                  # else is drafted as a FLAG row for a person
+# colour_codes_live: true      # such a FLAG row names the ONE live product of its style titled in the printed
+                               # colour as a possible match, for a person to accept (never merged). Needs a
+                               # separator on each side of {colour_code} in join_key. Default false
 # placeholder_codes: [TBU, TBC, TBA]   # (the default) style codes a supplier prints before a style has one: such a
                                # line is a FLAG row with its code blank
 # flag_lines:                  # lines for a person to write (FLAG rows: sizes, quantities and cost filled, code

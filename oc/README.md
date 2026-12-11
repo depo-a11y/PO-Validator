@@ -451,9 +451,11 @@ is. `join_key` builds the store's manufacture_code from an OC line: a template o
 `{colour}` and `{colour_code}`. The default (otb) is `{style}{fabric} {colour}`, today's Margiela rule. A brand
 whose store code ends in a short colour code where its OC prints the colour name uses `{style} {colour_code}` with
 `colour_codes: {GREY: GR, ...}`. A line whose colour that table lacks no longer stops the draft: it joins by
-`join_key_alt` when that finds a live product, or with `colour_codes_live: true` by the one live product of its style
-whose title or colour option is the printed colour name (each an amber MERGE that says how it joined), and is
-otherwise drafted as a FLAG row.
+`join_key_alt` when that code is live (an exact code match: an amber MERGE that says how it joined), and is otherwise
+drafted as a FLAG row. With `colour_codes_live: true` that FLAG row names the one live product of its style whose title
+is in the printed colour as a possible match; a person accepts it by MERGEing onto its ID. A guess is never merged:
+the colour option holds the colour family (a Charcoal product's option is GREY), and a join_key with no separator
+around `{colour_code}` cannot tell the style from the colour code, so there it suggests nothing.
 
 ### FLAG rows: what the tool is unsure of, a person writes
 
@@ -463,7 +465,9 @@ printed or blank, every cell amber, the reason in the last column, `Flag`, and i
 them under "Flagged lines" (a WARN, so the workbook still comes out). A line is flagged when its style is a placeholder
 (`placeholder_codes`, default TBU, TBC, TBA: the code is left blank), when `flag_lines` names it (`{code: ..., reason:
 ...}` by its code or printed style, `{doc: ..., reason: ...}` by its document), when its colour has no code (above), or
-when its code is more than one live product ("Join key resolves to one live product", now a WARN naming them).
+when its code is more than one live product ("Join key resolves to one live product", now a WARN naming them), or when
+no colour is printed where the join_key needs a colour code. Each FLAG row carries its OC line ("<document> line <n>")
+in the `OC Line` column: keep it when writing the row, so complete and reconcile key the line by the code written.
 Finalize refuses every FLAG row ("Every PO row is NEW or MERGE") and every NEW row with no manufacture code, so a
 person writes the line, sets its Command to NEW or MERGE and clears its Flag cell before anything is imported.
 

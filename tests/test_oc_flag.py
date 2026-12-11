@@ -11,7 +11,7 @@ import test_oc_tool as base
 from oc import brand as brandm, catalog as catm, complete, finalize, poxlsx, service
 from oc.adapters.sheet import _prints as sheet_prints
 from oc.draft import FLAG_CHECK, _why_unknown, build, oc_lines
-from oc.poxlsx import CODE, FLAG_COL
+from oc.poxlsx import CODE, FLAG_COL, OC_LINE
 from oc.util import size_alias
 
 LIVE = (("1", "Test Tee in Black", "ZZ01 BK", "BLACK"), ("2", "Test Tee in Navy", "ZZ01 NV", "NAVY"),
@@ -82,7 +82,7 @@ def test_service_draft_still_gives_a_workbook_with_flag_rows(tmp_path):
     assert po is not None and not service.blocking(checks)
     ws = openpyxl.load_workbook(__import__("io").BytesIO(po))["Sheet1"]
     head = [c.value for c in ws[1]]
-    assert head[-1] == FLAG_COL and head == poxlsx.PO_HEADER
+    assert head[-2:] == [FLAG_COL, OC_LINE] and head == poxlsx.PO_HEADER
     got = {(ws.cell(r, head.index("Command") + 1).value, ws.cell(r, head.index(FLAG_COL) + 1).value)
            for r in range(2, ws.max_row + 1)}
     assert ("FLAG", "ask the agent") in got and ("NEW", None) in got
@@ -173,16 +173,15 @@ def test_oc_lines_never_refuses_a_file_for_one_colour():
 
 
 # ---- (e) colour_codes_live ---------------------------------------------------------------------------------------
-@pytest.mark.parametrize("style, colour, want", [
-    ("ZZ01", "Navy", ("MERGE", "ZZ01 NV")),
-    ("ZZ02", "Sand", ("FLAG", None)),
-    ("ZZ01", "Teal", ("FLAG", None)),
+@pytest.mark.parametrize("style, colour, said", [
+    ("ZZ01", "Navy", "possible match: test-tee-in-navy (ZZ01 NV, ID 2), the one live product of style ZZ01 titled in Navy"),
+    ("ZZ02", "Sand", "live products of style ZZ02 titled in Sand: ZZ02 SA, ZZ02 SD, more than one"),
+    ("ZZ01", "Teal", "no live product of style ZZ01 is titled in Teal"),
 ], ids=["one live product in the colour", "two live products in the colour", "none in the colour"])
-def test_colour_codes_live_merges_only_onto_the_one_live_product_of_the_colour(tmp_path, style, colour, want):
+def test_colour_codes_live_only_ever_suggests_never_merges(tmp_path, style, colour, said):
     rows, _, _, _ = _build(tmp_path, _docs((style, colour)), _brand(colour_codes_live=True))
-    assert {(r["Command"], r[CODE]) for r in rows} == {want}
-    if want[0] == "FLAG":
-        assert ("more than one" if colour == "Sand" else "no live product of style") in rows[0][FLAG_COL]
+    assert {(r["Command"], r[CODE]) for r in rows} == {("FLAG", None)}
+    assert said in rows[0][FLAG_COL]
 
 
 def test_without_colour_codes_live_the_colour_is_flagged(tmp_path):
@@ -207,6 +206,8 @@ def test_finalize_refuses_a_flag_row(tmp_path):
     checks = finalize.run(po, base.BRAND, catm.load(base_catalog(tmp_path)), str(tmp_path / "run-"))
     f = _by(checks)["Every PO row is NEW or MERGE"]
     assert f["Result"] == "FAIL" and "FLAG row(s) [2] are left for a person" in f["Detail"]
+    assert sorted(c["Check"] for c in checks if c["Result"] == "FAIL") == [
+        "All or nothing: no upload or delivery file written", "Every PO row is NEW or MERGE"]   # read as no MERGE
 
 
 def test_finalize_refuses_a_new_row_with_no_code(tmp_path):
@@ -307,10 +308,11 @@ def test_a_sizing_column_that_does_not_fit_its_header_is_a_problem(tmp_path, siz
 
 # ---- complete reads a draft with FLAG rows and colour joins --------------------------------------------------------
 def test_complete_keys_a_colour_join_as_the_draft_did_and_leaves_flag_rows_alone(tmp_path):
-    docs = _docs(("ZZ01", "Navy"), ("TBU", "Black"), ("TBC", "Black"))
-    brand = _brand(colour_codes_live=True)
+    docs = _docs(("ZZ03", "Olive"), ("TBU", "Black"), ("TBC", "Black"))
+    brand = _brand(join_key_alt="{style} OL")
     cat = _cat(tmp_path)
     rows, _, _, _ = build(docs, brand, cat, base._hist(), base._tags())
+    assert ("MERGE", "ZZ03 OL") in {(r["Command"], r[CODE]) for r in rows}
     po = tmp_path / "po.xlsx"
     base._hand_po(po, rows)
     done = _by(complete.run(str(po), docs, brand, cat, base._hist(), base._tags(), str(tmp_path / "done.xlsx")))
@@ -320,10 +322,24 @@ def test_complete_keys_a_colour_join_as_the_draft_did_and_leaves_flag_rows_alone
 
 
 # ---- what the mutants found unpinned -------------------------------------------------------------------------------
-def test_colour_codes_live_never_joins_an_archived_product(tmp_path):
+def test_colour_codes_live_never_suggests_an_archived_product(tmp_path):
     cat = _cat(tmp_path, [("6", "Test Tee in Navy", "ZZ04 NV", "NAVY", "Archived")])
     rows, _, _, _ = build(_docs(("ZZ04", "Navy")), _brand(colour_codes_live=True), cat, base._hist(), base._tags())
     assert {(r["Command"], r[CODE]) for r in rows} == {("FLAG", None)}
+    assert "no live product of style ZZ04 is titled in Navy" in rows[0][FLAG_COL]
+
+
+def test_without_colour_codes_live_a_flag_suggests_nothing(tmp_path):
+    rows, _, _, _ = _build(tmp_path, _docs(("ZZ01", "Navy")), _brand())
+    assert rows[0][FLAG_COL] == ("colour 'Navy' has no code in the brand config's colour_codes: write the code (MERGE "
+                                 "onto a live product, or NEW)")
+
+
+def test_colour_codes_live_never_reads_a_style_with_a_suffix_as_this_one(tmp_path):
+    cat = _cat(tmp_path, [("8", "Test Tee in Grey", "ZZ01-2-GR", "GREY")])
+    rows, _, _, _ = build(_docs(("ZZ01", "Grey")), _brand(join_key="{style}-{colour_code}", colour_codes_live=True),
+                          cat, base._hist(), base._tags())
+    assert "no live product of style ZZ01 is titled in Grey" in rows[0][FLAG_COL]
 
 
 def test_an_unmapped_colour_whose_alt_is_two_live_products_is_flagged_naming_them(tmp_path):
@@ -356,12 +372,112 @@ def test_a_flag_rows_size_name_is_no_clash_with_a_drafted_rows(tmp_path):
     assert {r["Command"] for r in rows} == {"NEW", "FLAG"} and SIZE_NAMES_CHECK not in _by(checks)
 
 
-def test_the_cli_still_refuses_an_unmapped_colour_for_complete_and_reconcile(monkeypatch):
+def test_the_cli_reads_an_oc_with_an_unmapped_colour_for_every_command(monkeypatch):
     import types
     from oc import cli
     monkeypatch.setattr(service, "read_oc", lambda *a, **k: (_docs(("ZZ01", "Teal")), [], None))
     monkeypatch.setattr(cli, "_print_checks", lambda c: None)
-    args = types.SimpleNamespace(oc="oc.xlsx")
-    with pytest.raises(SystemExit, match="Teal"):
-        cli._read(args, _brand())
-    assert cli._read(args, _brand(), colours=False)[0][0]["doc"] == "D1"
+    assert cli._read(types.SimpleNamespace(oc="oc.xlsx"), _brand())[0][0]["doc"] == "D1"
+
+
+# ---- review 2026-12-11-buyer-27 ------------------------------------------------------------------------------------
+def test_colour_codes_live_reads_the_title_colour_never_the_option_family(tmp_path):
+    cat = _cat(tmp_path, [("7", "Test Tee in Charcoal", "ZZ06 CH", "GREY")])
+    rows, _, _, _ = build(_docs(("ZZ06", "Grey")), _brand(colour_codes_live=True), cat, base._hist(), base._tags())
+    assert "no live product of style ZZ06 is titled in Grey" in rows[0][FLAG_COL]
+
+
+def test_colour_codes_live_never_reads_a_longer_style_as_this_one(tmp_path):
+    cat = _cat(tmp_path, [("8", "Test Tee in Grey", "ZZ012 GR", "GREY"), ("9", "Test Tee in Grey", "ZZ01-GR", "GREY")])
+    rows, _, _, _ = build(_docs(("ZZ01", "Grey")), _brand(colour_codes_live=True), cat, base._hist(), base._tags())
+    assert "no live product of style ZZ01 is titled in Grey" in rows[0][FLAG_COL]
+
+
+def test_colour_codes_live_suggests_nothing_when_the_join_key_has_no_separator(tmp_path):
+    cat = _cat(tmp_path, [("8", "Test Tee in Grey", "ZZ012GR", "GREY")])
+    rows, _, _, _ = build(_docs(("ZZ01", "Grey")), _brand(join_key="{style}{colour_code}", colour_codes_live=True),
+                          cat, base._hist(), base._tags())
+    assert {r["Command"] for r in rows} == {"FLAG"} and "cannot tell the style from the colour code" in rows[0][FLAG_COL]
+
+
+@pytest.mark.parametrize("colour", [None, "", "  "])
+def test_a_line_with_no_colour_is_a_flag_row_saying_so(tmp_path, colour):
+    rows, _, _, _ = _build(tmp_path, _docs(("ZZ09", colour)), _brand())
+    assert {(r["Command"], r[CODE]) for r in rows} == {("FLAG", None)}
+    assert rows[0][FLAG_COL].startswith("no colour printed")
+
+
+def test_a_flag_row_carries_its_oc_line(tmp_path):
+    rows, _, _, _ = _build(tmp_path, _docs(("ZZ09", "Black"), ("TBU", "Black")), _brand())
+    assert sorted((r["Command"], r.get(OC_LINE) or "") for r in rows) == [("FLAG", "D1 line 2"), ("FLAG", "D1 line 2"),
+                                                                       ("NEW", ""), ("NEW", "")]
+
+
+def _flag_po(tmp_path, write=None):
+    """Two placeholder lines at two prices drafted to a PO; write={line_no: code} rewrites those FLAG rows' code."""
+    docs = _docs(("TBU", "Black"), ("TBC", "Black"))
+    docs[0]["lines"][1].update(price=20.0, line_value=60.0)
+    docs[0]["net"] = 90.0
+    cat = _cat(tmp_path)
+    rows, _, _, _ = build(docs, _brand(), cat, base._hist(), base._tags())
+    for r in rows:
+        n = int(r[OC_LINE].rsplit(" ", 1)[1])
+        if write and n in write:
+            r[CODE] = write[n]
+    po = tmp_path / "po.xlsx"
+    base._hand_po(po, rows)
+    return docs, cat, str(po), rows
+
+
+@pytest.mark.parametrize("write", [None, {1: "ZZ0A BK"}, {1: "ZZ0A BK", 2: "ZZ0B BK"}],
+                         ids=["both blank", "one written", "both written"])
+def test_complete_keys_a_flagged_line_by_its_oc_line_so_a_written_code_meets_it(tmp_path, write):
+    docs, cat, po, _ = _flag_po(tmp_path, write)
+    done = _by(complete.run(po, docs, _brand(), cat, base._hist(), base._tags(), str(tmp_path / "done.xlsx")))
+    for name in ("Qty per code+size equals the OC", "Wholesale equals the OC on every row",
+                 "Order Qty and Total Order equal the OC"):
+        assert done[name]["Result"] == "PASS", done[name]
+
+
+def test_complete_never_reads_a_flagged_lines_rrp_onto_a_row_with_no_code_and_no_oc_line(tmp_path):
+    docs = _docs(("TBU", "Black"))
+    docs[0]["lines"][0].update(rrp=99.0, rrp_currency="AUD")
+    cat = _cat(tmp_path)
+    rows, _, _, _ = build(docs, _brand(), cat, base._hist(), base._tags())
+    for r in rows:   # a person set the rows NEW and cleared the OC Line, the code still blank
+        r.update({"Command": "NEW", OC_LINE: None, FLAG_COL: None})
+    po = tmp_path / "po.xlsx"
+    base._hand_po(po, rows)
+    complete.run(str(po), docs, _brand(), cat, base._hist(), base._tags(), str(tmp_path / "done.xlsx"))
+    _, done = poxlsx.read_po(str(tmp_path / "done.xlsx"))
+    assert {r["Variant Price"] for r in done} == {None}
+
+
+@pytest.mark.parametrize("write", [None, {1: "ZZ0A BK", 2: "ZZ0B BK"}], ids=["both blank", "both written"])
+def test_reconcile_keys_a_flagged_line_by_its_oc_line(tmp_path, write):
+    from oc import reconcile
+    docs, _, po, _ = _flag_po(tmp_path, write)
+    _, rows = poxlsx.read_po(po)
+    res = reconcile.compare(rows, rows, docs, brand=_brand())
+    assert res["draft_qty_mismatch"] == [] and res["draft_price_diff"] == []
+
+
+def test_the_resolver_holds_out_a_flagged_line_and_never_a_blank_code(tmp_path):
+    seen = {}
+
+    def titler(pending, R):
+        seen.update(R.oc)
+        return []
+    build(_docs(("ZZ09", "Black"), ("ZZ08", "Black"), ("TBU", "Black")),
+          _brand(flag_lines=[dict(code="ZZ08 BK", reason="check")]), _cat(tmp_path), base._hist(), base._tags(),
+          titler=titler)
+    assert sorted(seen) == ["ZZ08 BK", "ZZ09 BK"]
+
+
+def test_a_line_wide_ean_is_left_out_with_a_warn_and_never_on_every_size(tmp_path):
+    docs = _docs(("ZZ09", "Black"))
+    docs[0]["lines"][0]["ean"] = "0000000000017"
+    rows, _, checks, _ = _build(tmp_path, docs, _brand())
+    gtin = "Variant Metafield: Variant.gtin [single_line_text_field]"
+    assert all(r.get(gtin) is None for r in rows)
+    assert _by(checks)["EANs per size"]["Result"] == "WARN" and "0000000000017" in _by(checks)["EANs per size"]["Detail"]

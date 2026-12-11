@@ -23,8 +23,10 @@ PO_HEADER = [
     "Variant Metafield: Variant.gtin [single_line_text_field]", "Variant Metafield: HS Code",
     "Metafield: title_tag [string]",
     "Flag",   # FLAG_COL: why a FLAG row is left for a person (oc/draft.py); blank on every NEW and MERGE row
+    "OC Line",   # OC_LINE: a FLAG row's OC line ('<document> line <n>'), kept when a person writes the row
 ]
 FLAG_COL = "Flag"
+OC_LINE = "OC Line"
 
 AUD_FMT = '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)'
 EUR_FMT = '_([$€-2]\\ * #,##0.00_);_([$€-2]\\ * \\(#,##0.00\\);_([$€-2]\\ * "-"??_);_(@_)'

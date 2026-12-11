@@ -15,7 +15,8 @@ from .brand import code_or_none, flag_reason, is_placeholder, norm_colour
 from .catalog import TWIN, vendor_key
 from . import cartorder, housestyle
 from . import describe
-from .poxlsx import PO_HEADER, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, FLAG_COL, review_row, col_letter
+from .poxlsx import PO_HEADER, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, FLAG_COL, OC_LINE, review_row, \
+    col_letter
 from .resolve import Resolver, COLOUR, AMBER, GREEN, AI_OC, AI_NEW_SIZE, OFF_RUN, UNKNOWN_SIZE, NO_RRP, split_code, worse
 
 PRICE_CHECK = "Every NEW row has a retail price"
@@ -93,8 +94,9 @@ def _to_store_sizes(l, known, size_map, quorum=None):
 def oc_lines(docs, brand=None):
     """One dict per OC line, keyed by `code`: the store's manufacture_code by the brand's join_key. A line the tool
     must not place carries `flag` (the reason, for a FLAG row): a placeholder style (placeholder_codes, its code blank)
-    or a line the config's flag_lines names. A line whose colour colour_codes lacks carries `unmapped` (the colour) and
-    the code '' until place_unmapped joins it another way or flags it."""
+    or a line the config's flag_lines names, or a line with no colour where the join_key needs a colour code. A line
+    whose colour colour_codes lacks carries `unmapped` (the colour) and the code '' until place_unmapped joins it by
+    join_key_alt or flags it. An EAN printed once for a whole line is no size's GTIN: it is left out (`ean_line`)."""
     out = []
     for d in docs:
         for l in d["lines"]:
@@ -106,56 +108,89 @@ def oc_lines(docs, brand=None):
                 sizes[norm_size(s)] = sizes.get(norm_size(s), 0) + q
             row = dict(l, code=code or "", code_alt=code_alt, doc=d["doc"], collection=d["collection"],
                        gender=l.get("gender") or d.get("gender"), sizes_norm=sizes, gender_from=_gender_from(l, d))
-            for _, field, _ in ID_COLS:   # a reader that prints one identifier per line (thugclub, admilano)
-                if row.get(field) is not None and not isinstance(row[field], dict):
-                    row[field] = {s: row[field] for s in l["sizes"]}
+            if row.get("hs_code") is not None and not isinstance(row["hs_code"], dict):   # one per line (thugclub,
+                row["hs_code"] = {s: row["hs_code"] for s in l["sizes"]}                  # admilano): every size's
+            if row.get("ean") is not None and not isinstance(row["ean"], dict):
+                row["ean_line"], row["ean"] = row["ean"], None
             if is_placeholder(brand, l["style"]):
                 row.update(code="", flag=f"style printed as {norm_code(l['style'])}, a placeholder (placeholder_codes): "
                                          "write the store's manufacture code")
             elif flag_reason(brand, row, (code, code_alt)):
                 row["flag"] = flag_reason(brand, row, (code, code_alt))
+            elif code is None and not str(l["colour"] or "").strip():
+                row["flag"] = "no colour printed, and the join_key needs a colour code: write the code"
             elif code is None:
-                row["unmapped"] = str(l["colour"] or "")
+                row["unmapped"] = str(l["colour"])
             out.append(row)
             _scale(out[-1], brand)
     return out
 
 
-JOINED_SRC = "catalog, joined without a colour code"   # a MERGE whose colour colour_codes lacks: amber, says how
+JOINED_SRC = "catalog, joined by join_key_alt without a colour code"   # an exact alt-code MERGE: amber, says how
 COLOUR[JOINED_SRC] = AMBER
 FLAG_SRC = "flagged for a person"   # a FLAG row's reason: amber; finalize refuses the row until it is rewritten
 COLOUR[FLAG_SRC] = AMBER
 FLAG_CHECK = "Flagged lines (a person writes each; finalize refuses them until then)"
 
 
+def line_ref(l):
+    """An OC line's identity on its FLAG rows ('<document> line <n>'), whatever code a person later writes."""
+    return f"{l['doc']} line {l['line_no']}"
+
+
+def key_by_line(lines, rows, code_of, ref_of):
+    """Re-key each OC line its PO rows name in the OC Line column (a FLAG row, or one a person rewrote from one) by
+    the code written on those rows, or, while none is written, by its own '(<document> line <n>)'. Two flagged lines
+    never share the blank code, and a code a person writes meets the line's quantities and price."""
+    written = {}
+    for r in rows:
+        ref = str(ref_of(r) or "").strip()
+        if ref:
+            written.setdefault(ref, norm_code(code_of(r)))   # its first row: write the code on every row
+    for l in lines:
+        ref = line_ref(l)
+        if ref in written:
+            l["code"] = written[ref] or f"({ref})"
+    return lines
+
+
 def _colour_pattern(brand, l):
-    """A regular expression matching the codes the line's join_key gives under any colour code."""
+    """A regular expression matching the codes the line's join_key gives under any colour code, or None when the
+    join_key prints no separator on each side of {colour_code} (ZZ01 + 2GR and ZZ012 + GR are one code, so the style
+    cannot be told apart from the colour code)."""
     tpl = (brand or {}).get("join_key") or ""
+    i = tpl.find("{colour_code}")
+    if i < 0:
+        return None
+    before, after = tpl[:i], tpl[i + len("{colour_code}"):]
+    if (before and before[-1].isalnum() or before.endswith("}")) or (after and (after[0].isalnum() or after[0] == "{")):
+        return None
     sentinel = "\x00"
     filled = norm_code(tpl.replace("{colour_code}", sentinel).replace("{style}", str(l["style"] or ""))
                       .replace("{fabric}", str(l["fabric"] or "")).replace("{colour}", str(l["colour"] or "")))
-    return re.compile(r"\S+".join(re.escape(x) for x in filled.split(sentinel)))
+    return re.compile(r"[^\s\W_]+".join(re.escape(x) for x in filled.split(sentinel)))
 
 
 def live_colour(brand, catalog, l):
-    """The live codes of the line's style (its join_key under any colour code) whose products carry the line's colour
-    name, in their title ('... in Black') or as a colour option, ARCHIVED products left out."""
+    """The live products of the line's style (its join_key under any colour code) whose title names the line's colour
+    ('... in Black'), ARCHIVED products left out: [(code, product)]. Never the colour option, which holds the colour
+    family (a Charcoal product's option is GREY). None when the join_key cannot tell the style from the colour code."""
     pat, name = _colour_pattern(brand, l), norm_colour(l.get("colour_name") or l.get("colour"))
-    hits = set()
+    if pat is None:
+        return None
+    hits = []
     for code, ps in catalog.by_code.items():
-        if not pat.fullmatch(code):
-            continue
-        for p in ps:
-            names = {norm_colour(v["colour"]) for v in p["variants"] if v["colour"]} | {norm_colour(title_colour(p["title"])[1])}
-            if p["status"].upper() != "ARCHIVED" and name in names:
-                hits.add(code)
-    return sorted(hits)
+        if pat.fullmatch(code):
+            hits += [(code, p) for p in ps if p["status"].upper() != "ARCHIVED"
+                     and norm_colour(title_colour(p["title"])[1]) == name]
+    return sorted(hits, key=lambda h: (h[0], h[1]["id"]))
 
 
 def place_unmapped(lines, brand, catalog):
-    """A line whose colour has no code in colour_codes: joined by join_key_alt when that finds a live product, else by
-    the one live product of its style in its colour name (colour_codes_live), each an amber MERGE (l["joined"] says
-    how); else flagged with the reason."""
+    """A line whose colour has no code in colour_codes: joined by join_key_alt when that code is live (an exact code
+    match: an amber MERGE, l["joined"] says how); else flagged for a person, with colour_codes_live naming the one live
+    product of its style titled in its colour as a possible match (never merged onto it: a guess is a person's to
+    accept)."""
     ign = brand.get("match_ignore") or ""
     for l in lines:
         if l.get("flag") or not l.get("unmapped"):
@@ -169,12 +204,17 @@ def place_unmapped(lines, brand, catalog):
             said += f", and join_key_alt's {l['code_alt']} is not live"
         if brand.get("colour_codes_live"):
             hits = live_colour(brand, catalog, l)
-            if len(hits) == 1:
-                l["code"], l["joined"] = hits[0], (f"{said}; the one live product of style {l['style']} in "
-                                                   f"{l['unmapped']} is {hits[0]} (colour_codes_live)")
-                continue
-            said += (f"; live products of style {l['style']} in {l['unmapped']}: {', '.join(hits)}, more than one"
-                     if hits else f"; no live product of style {l['style']} is {l['unmapped']}")
+            if hits is None:
+                said += "; colour_codes_live cannot tell the style from the colour code (no separator in the join_key)"
+            elif len(hits) == 1:
+                code, p = hits[0]
+                said += (f"; possible match: {p['handle']} ({code}, ID {p['id']}), the one live product of style "
+                         f"{l['style']} titled in {l['unmapped']} (colour_codes_live): if it is this product, MERGE "
+                         "onto its ID")
+            else:
+                said += (f"; live products of style {l['style']} titled in {l['unmapped']}: "
+                         f"{', '.join(sorted({c for c, _ in hits}))}, more than one" if hits
+                         else f"; no live product of style {l['style']} is titled in {l['unmapped']}")
         l["flag"] = f"{said}: write the code (MERGE onto a live product, or NEW)"
 
 
@@ -289,7 +329,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
     place_unmapped(lines, brand, catalog)
     lines, merged = merge_repeats(lines)
     dup = [c for c, n in collections.Counter(l["code"] for l in lines if not l.get("flag")).items() if n > 1]
-    R = Resolver(brand, catalog, history, tag_lookup, [l for l in lines if not l.get("flag")], cart)
+    R = Resolver(brand, catalog, history, tag_lookup, lines, cart)   # a flagged line is an OC product too (title hold-out)
     rows, cells, checks = [], [], []
     cur = {}
 
@@ -329,6 +369,8 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             cell(row, SEASON, brand["season"], "rule", PICKED)
             cell(row, FLAG_COL, reason, FLAG_SRC, f"{_src(l)}: a person writes this line, then sets Command to NEW "
                                                    "or MERGE and clears this cell")
+            cell(row, OC_LINE, line_ref(l), FLAG_SRC, "the OC line this row is: complete and reconcile key the line "
+                                                      "by it, so the code a person writes here meets its quantities")
             flag_rows.add(len(rows))
             rows.append(row)
     if merged:
@@ -541,6 +583,11 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             f"{len(twins)} line(s) of a style live as both a MEN and a WOMEN product: every unit went to the listing "
             "of the order's gender, none split. Move units to the other listing by hand where they belong: "
             + "; ".join(twins))))
+    eans = [f"{_src(l)} {l['ean_line']}" for l in lines if l.get("ean_line") is not None]
+    if eans:
+        checks.append(dict(Check="EANs per size", Result="WARN", Detail=(
+            f"{len(eans)} line(s) print one EAN for the whole line, not one per size; a GTIN names one size, so it is "
+            "left out of every size's row (write each size's GTIN, or leave them blank): " + "; ".join(eans))))
     if flagged:
         checks.append(dict(Check=FLAG_CHECK, Result="WARN", Detail=(
             f"{len(flagged)} line(s) drafted as FLAG rows (amber, the reason in the Flag column), with their sizes, "
