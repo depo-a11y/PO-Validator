@@ -95,6 +95,8 @@ class Resolver:
         self.cat = catalog
         self.hist = history
         self.types = set(t for t in tag_lookup if t and t != "nan")
+        self.type_fallbacks = []           # (code, the Type taken, why): a Type no live or past-PO sibling gave
+        self.type_disputes = []            # (code, level label, the Types siblings carry, the Type taken, its season)
         self.oc = {}                       # code -> OC line (with doc)
         for l in oc_lines or []:
             self.oc[l["code"]] = l
@@ -110,13 +112,43 @@ class Resolver:
     def _rank(self, ps):
         return sorted(ps, key=lambda p: (p["status"].upper() == "ARCHIVED", -_created(p)))
 
-    def siblings(self, code, level="fabric"):
+    def siblings(self, code, level="fabric", product_class=None):
+        """Live products of the same style+fabric, or of the same style in another fabric. A catalog code carrying a
+        brand `code_prefix` (Stone Island's season, K2S15) is read without it. Under type_backed_only and given the
+        line's product class, another fabric's product counts only when its title says that class: an LS T-SHIRT
+        never takes a sibling SS T-Shirt's Type or title."""
         style, body, colour = split_code(code)
         key = body if level == "fabric" else style
-        out = [p for p in self.cat.style_family(key) if p["code"] != norm_code(code)]
+        out = [p for p in self.family(key) if p["code"] != norm_code(code)]
         if level == "style":
-            out = [p for p in out if not p["code"].startswith(body)]
+            out = [p for p in out if not self.bare(p["code"]).startswith(body)]
+            if product_class and self.b.get("type_backed_only"):
+                out = [p for p in out if self.says_class(p["title"], product_class)]
         return self._rank(out)
+
+    def bare(self, code):
+        """A catalog code without the brand's code_prefix: 'K2S15Z700005ZP005 ZC001' -> 'Z700005ZP005 ZC001'."""
+        pre = self.b.get("code_prefix")
+        return re.sub(rf"^(?:{pre})", "", code) if pre else code
+
+    def family(self, key):
+        """The catalog's products whose code, read without the brand's code_prefix, starts with `key`."""
+        if not self.b.get("code_prefix"):
+            return self.cat.style_family(key)
+        return [p for c, ps in self.cat.by_code.items() if self.bare(c).startswith(key) for p in ps]
+
+    def archived_matches(self, code):
+        """ARCHIVED catalog products whose code, read without the brand's code_prefix, is this code."""
+        return [p for c, ps in self.cat.by_code.items() if self.bare(c) == norm_code(code) for p in ps
+                if p["status"].upper() == "ARCHIVED"]
+
+    @staticmethod
+    def says_class(title, product_class):
+        """True when a title names the product class as printed ('LS T-SHIRT' in 'LS T-Shirt in Black'), any case,
+        hyphen or space alike, a plural s either side."""
+        words = re.sub(r"[-\s]+", " ", (product_class or "").strip().lower()).rstrip("s")
+        text = re.sub(r"[-\s]+", " ", (title or "").lower())
+        return bool(words) and re.search(rf"(?<!\w){re.escape(words)}s?(?!\w)", text) is not None
 
     def history_siblings(self, code, level="fabric"):
         style, body, _ = split_code(code)
@@ -198,7 +230,9 @@ class Resolver:
         """Whether a code (its body and colour code) has this fabric, as vote_key reads it; never for a fabric of None."""
         return fabric is not None and self.vote_key(body, colour)[1] == fabric
 
-    def colour_name(self, code):
+    def colour_name(self, code, own=None):
+        """(name, source, why) for a NEW product's colour. `own` is the OC line's own colour description, used only
+        when neither the catalog nor a cart names the colour code (brand colour_name_from_oc)."""
         _, body, colour = split_code(code)
         v, n, tot, how, blank, short = self._colour_votes(code, "title_colour")
         refused = self.bar_refusal(how, colour, short and f"titled '{short}'", n, tot, blank)
@@ -216,6 +250,9 @@ class Resolver:
                 f"; {refused}" if refused else "")
         if v:
             return v, "catalog", f"{how} {colour} titled '{v}' on {share(n, tot, blank)}"
+        if own and str(own).strip() and not CLEAN_COLOUR.findall(str(own)):
+            return tidy_colour(str(own).lower()), "OC", (f"the order's colour description '{str(own).strip()}' "
+                                                         f"(colour code {colour} has no name in the catalog)")
         why = f"colour code {colour} not in the catalog" if not tot else \
             f"colour code {colour} names disagree across {tot} catalog products"
         if blank:
@@ -266,22 +303,59 @@ class Resolver:
 
     # ---- type ---------------------------------------------------------------
     def product_type(self, code, product_class, gender):
+        strict = self.b.get("type_backed_only")
         for level, label in (("fabric", "same style+fabric"), ("style", "same style")):
-            for p in self.siblings(code, level):
-                if p["type"] in self.types:
+            typed = [p for p in self.siblings(code, level, product_class) if p["type"] in self.types]
+            if typed:
+                kinds = sorted({p["type"] for p in typed})
+                if len(kinds) > 1 and strict:
+                    self.type_disputes.append((code, label, kinds, "", None))
+                    return "", "guess", f"{label} siblings disagree ({', '.join(kinds)}): left blank for the buyer"
+                if len(kinds) == 1 or not self.b.get("type_newest_season"):
+                    p = typed[0]
                     return p["type"], "catalog", f"{label}: {p['title']} ({p['code']})"
+                p = max(typed, key=lambda q: (q["status"].upper() != "ARCHIVED", season_rank(q.get("season")),
+                                              -typed.index(q)))
+                self.type_disputes.append((code, label, kinds, p["type"], p.get("season")))
+                return p["type"], "catalog", (f"{label}: {p['title']} ({p['code']}, {p.get('season') or 'no season'}); "
+                                              f"siblings disagree ({', '.join(kinds)}): the newest season's Type")
             for r in self.history_siblings(code, level):
-                if r["type"] in self.types:
+                if r["type"] in self.types and (level == "fabric" or self.says_class(r.get("title"), product_class)):
                     return r["type"], "history", f"{label} in {r['season']} PO: {r['title']}"
+        t, src, why = self._type_fallback(code, product_class, gender)
+        if t:
+            self.type_fallbacks.append((code, t, why))
+        return t, src, why
+
+    def _type_fallback(self, code, product_class, gender):
+        """A Type no sibling gives: live products of the style family titled with the line's own product class
+        ('CARDIGAN' -> the Type the family's cardigans carry), then the family vote (live products and past-PO size
+        rows), then the brand's product_class_types and the cart's Subcategory.
+        Both title match and the ban on the family vote are brand type_backed_only: a title match needs at least
+        TITLE_MATCH_MIN products and 80% of them on one Type, and a Type nothing backs is left blank for the buyer
+        (Colwyn, 2026-12-11: "leave empty if unsure"). Off, the family vote stands as before."""
         style, body, _ = split_code(code)
         fam = style[:5]
-        cnt = collections.Counter(p["type"] for p in self.cat.style_family(fam) if p["type"] in self.types)
-        cnt.update(r["type"] for c, rs in self.hist.by_code.items() if c.startswith(fam) for r in rs if r["type"] in self.types)
+        live = [p for p in self.family(fam) if p["type"] in self.types]
+        strict = self.b.get("type_backed_only")
+        for words in class_words(product_class) if strict else ():
+            said = re.compile(rf"(?i)(?<!\w){re.escape(words)}s?(?!\w)")
+            cnt = collections.Counter(p["type"] for p in live if said.search(p["title"] or ""))
+            if cnt:
+                (t, n), = cnt.most_common(1)
+                if n >= TITLE_MATCH_MIN and n / sum(cnt.values()) >= 0.8 and (gender is None or t.startswith(gender + " ")):
+                    return t, "rule", (f"style family {fam}: {t} on {n} of {sum(cnt.values())} live products "
+                                          f"titled '{words.title()}'" + self._cart_says(code, t, gender))
+        cnt = collections.Counter()
+        if not strict:
+            cnt.update(p["type"] for p in live)
+            cnt.update(r["type"] for c, rs in self.hist.by_code.items() if c.startswith(fam) for r in rs
+                       if r["type"] in self.types)
         if cnt:
             (t, n), = cnt.most_common(1)
             share = n / sum(cnt.values())
             if share >= 0.6 and (gender is None or t.startswith(gender + " ")):
-                return t, "history", f"style family {fam}: {t} on {n} of {sum(cnt.values())} products/rows" \
+                return t, "history", f"style family {fam}: {t} on {n} of {sum(cnt.values())} products" \
                     + self._cart_says(code, t, gender)
         pc = (product_class or "").strip().upper()
         g = gender or self.b["default_gender"]
@@ -335,13 +409,13 @@ class Resolver:
         for level, label in (("fabric", "same style+fabric"), ("style", "same style")):
             stems = collections.Counter()
             first = {}
-            for p in self.siblings(code, level):
+            for p in self.siblings(code, level, product_class):
                 if p["status"].upper() == "ARCHIVED" or not p["stem"]:
                     continue
                 stems[p["stem"]] += 1
                 first.setdefault(p["stem"], p)
             if not stems:
-                for p in self.siblings(code, level):
+                for p in self.siblings(code, level, product_class):
                     if p["stem"]:
                         stems[p["stem"]] += 1
                         first.setdefault(p["stem"], p)
@@ -492,6 +566,22 @@ class Resolver:
 def share(n, tot, blank):
     """'2 of 3 product(s)', with the blank ones named: '3 of 4 product(s), 1 blank'."""
     return f"{n} of {tot} product(s)" + (f", {blank} blank" if blank else "")
+
+
+TITLE_MATCH_MIN = 3   # type_backed_only: live products titled with the class that a Type needs; one or two is no backing
+
+
+def class_words(product_class):
+    """The product class as printed, the words a live title is searched for: 'LS POLO' -> ['LS POLO']. Never its last
+    word alone: 'T-SHIRT' for an LS T-SHIRT would take the short-sleeve T-shirts' Type."""
+    words = " ".join((product_class or "").split())
+    return [words] if words else []
+
+
+def season_rank(season):
+    """'S/S 27' -> (27, 0), 'F/W 27' -> (27, 1); anything else sorts first."""
+    m = re.fullmatch(r"(S/S|F/W) (\d{2})", str(season or "").strip())
+    return (int(m.group(2)), 0 if m.group(1) == "S/S" else 1) if m else (-1, -1)
 
 
 def tidy_colour(desc):

@@ -5,6 +5,8 @@
   'in <Colour>'. Only the attested codes H30, H50, H60 and H80 are written; 10cm and up stay as printed (the brand
   writes no H100). A NEW product of a style whose live colours say '3cm' then differs from them: MERGE titles are
   never rewritten.
+- A title word the brand config's `title_spelling:` map names ('Ss: SS', 'T-shirt: T-Shirt') is written as the
+  map says, whole words only, so a product class title-cased to 'Ls Polo' reads 'LS Polo'.
 - A cart colour word the brand config's `colour_spelling:` map names ('Antracite: Anthracite') is written as the
   map says. Only words the map names: a general spelling check would turn a brand's colour ('Militare') into another.
 - When the title's product words came from the live catalog and the cart's Style Name says something else, the
@@ -37,6 +39,17 @@ def heel_code(stem):
     return " ".join(words + [f"H{mm}"]), f"'{m.group(0)}' written H{mm} (house heel code)"
 
 
+def title_spelling(brand, stem):
+    """(stem, note) with the brand's title_spelling map applied, whole words, any case: 'Ss T-shirt' -> 'SS T-Shirt'."""
+    fixed, said = stem, []
+    for wrong, right in (brand.get("title_spelling") or {}).items():
+        new = re.sub(rf"(?i)(?<![\w-]){re.escape(wrong)}(?![\w-])", right, fixed)
+        if new != fixed:
+            fixed = new
+            said.append(f"'{wrong}' written '{right}'")
+    return fixed, (f"{', '.join(said)} (brand title_spelling)" if said else None)
+
+
 def colour_words(brand, name, source, why):
     """A cart colour description with the brand's colour_spelling map applied, whole words, any case."""
     if source != "cart" or not name:
@@ -60,6 +73,9 @@ def new_title(brand, R, code, title, source, why):
         stem, note = heel_code(stem)
         if note:
             notes.append(note)
+    stem, note = title_spelling(brand, stem)
+    if note:
+        notes.append(note)
     row = R.cart_row(code)
     if row and row["style_name"] and source == "catalog" and style_title(row["style_name"]).casefold() != stem.casefold():
         why = f"{why}; the cart's Style Name is '{row['style_name']}'"

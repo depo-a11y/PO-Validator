@@ -218,8 +218,10 @@ def test_the_service_reads_the_export_warns_it_is_not_the_confirmation_and_holds
     warn = {c["Check"]: c["Detail"] for c in checks if c["Result"] == "WARN"}
     assert "not its Order Confirmation" in warn[service.SOURCE_CHECK]
     assert "flagged Cancelled" in warn[service.NOTES_CHECK] and "export prints none" in warn[service.TOTALS_CHECK]
-    for wrong in (dict(oc_label=["OTHER LABEL"]), dict(oc_supplier=["SPORTSWEAR COMPANY S.P.A."])):
-        docs, checks, _ = service.read_oc(path, dict(cfg, **wrong))
+    docs, checks, _ = service.read_oc(path, BRAND)   # oc_supplier set: the export prints none, oc_label holds it
+    assert docs and not service.fails(checks)
+    for wrong in (dict(oc_label=["OTHER LABEL"]), dict(oc_supplier=["OTHER S.P.A."], oc_label=None)):
+        docs, checks, _ = service.read_oc(path, dict(BRAND, **wrong))
         (f,) = service.fails(checks)
         assert docs is None and f["Check"] == service.IDENTITY_CHECK
     docs, checks, _ = service.read_oc(export(label="OTHER LINE"), cfg)
@@ -240,3 +242,21 @@ def test_the_export_s_season_is_checked_against_the_season_picked(export):
     (d,) = si.parse_checked(export())
     assert draft.printed_season_rows([d], dict(BRAND, season="F/W 99"))[0]["Result"] == "PASS"
     assert draft.printed_season_rows([d], dict(BRAND, season="S/S 99"))[0]["Result"] == "WARN"
+
+
+def test_an_export_draft_s_totals_row_is_not_a_pass_and_the_pdf_s_still_is(export, good):
+    from test_oc_tool import _hist, _tags
+    from oc import catalog as catm
+    import test_oc_tool as T
+    import csv
+    p = export().replace(".xlsx", "-catalog.csv")
+    with open(p, "w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=T.CAT_COLS)
+        w.writeheader()
+    cat = catm.load(p)
+    for path, want in ((export(), "INFO"), (good, "PASS")):
+        docs = si.parse_checked(path)
+        _, _, checks, _ = draft.build(docs, dict(BRAND, season="F/W 99"), cat, _hist(), _tags())
+        (row,) = [c for c in checks if c["Check"] == "OC totals reproduced (parsed = printed)"]
+        assert row["Result"] == want
+        assert ("nothing to compare" in row["Detail"]) is (want == "INFO")

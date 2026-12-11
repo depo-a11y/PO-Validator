@@ -272,13 +272,18 @@ def identity_problems(docs, brand_cfg, oc_path, issuer=True):
     """'' when every document is from the config's oc_supplier and oc_label and every line's style starts with one of
     its oc_style_prefix (each checked only when the config sets it), else what was read against what the brand
     accepts. A reader that does not parse its issuer (otb) passes when one of the oc_supplier names is printed on the
-    document's pages. oc_style_prefix tells apart brands sold by one agency, which share its issuer."""
+    document's pages. oc_style_prefix tells apart brands sold by one agency, which share its issuer. A document whose
+    reader says its layout prints no issuer (issuer_printed False) is held to oc_label instead, and refused when the
+    config names none."""
     from .adapters import ai
     names, labels = _listed(brand_cfg.get("oc_supplier")), _listed(brand_cfg.get("oc_label"))
     prefixes = tuple(_listed(brand_cfg.get("oc_style_prefix")))
     out, pages = [], None
     for d in docs:
-        if issuer and names:
+        if issuer and names and d.get("issuer_printed") is False:   # a layout that prints no issuer (an ERP export)
+            if not labels:
+                out.append(f"{d['doc']} prints no issuer and the brand config names no oc_label to check instead")
+        elif issuer and names:
             got = d.get("issuer")
             if got is None:
                 pages = pages if pages is not None else (ai.pdf_pages(oc_path) or [])

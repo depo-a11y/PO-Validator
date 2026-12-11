@@ -83,6 +83,24 @@ in the draft's checks. A half with no sentence is a prefix the config sets by ha
 a NEW product's colour words and colour family) that its winner needs, blank products counted against it. A brand
 whose catalog names one colour code in many colours raises it (0.8: 8 of 10). It is above 0.5, or two colours each on
 half the products would both pass and the catalog's order would pick, and at most 1; anything else is refused at load.
+
+`title_style_number` (default false): every NEW title starts with its OC line's own style, whatever built the title,
+and a number a sibling's title starts with is dropped (Stone Island: "Z900008 Short Parka in Black"; a live title
+can carry a cut-off number, "Z90000 ..." for Z900009). `colour_name_from_oc` (default false): a NEW product's colour
+name falls back to the OC line's own colour description when neither the catalog nor a cart names its colour code.
+With title_style_number, a NEW title a live handle or another NEW product already has takes the first free number
+after it ("<title> 2"), as the store names a same-named product. `colour_codes_confirmed_new` lists NEW manufacture
+codes the buyer confirmed are a colour of their own though their colour code differs from a live product's of the same
+style+fabric by its first letter only (Q9099 and R9099): the Checks WARN names them as decided.
+`type_newest_season` (default false): when same-style siblings carry different Types, a NEW product takes the newest
+season's and Checks says so; off, it takes the first sibling's, as before. `type_backed_only` (default false): a NEW
+Type no sibling gives comes only from live products of the style family titled with the line's product class (80% of
+them on one Type, and at least 3), the brand's product_class_types or the cart's Subcategory; never the family vote. Else it is blank. `title_spelling` maps a word of a NEW
+title's stem, whole word and any case, to the house spelling ('Ss: SS', 'T-shirt: T-Shirt'), like colour_spelling.
+Under type_backed_only a same-style product in another fabric gives its Type and title only when its title names the
+line's product class, and siblings that disagree on Type leave it blank. `code_prefix` (a regular expression) is a
+prefix a catalog code may carry that the order's does not (Stone Island's season, 'K2S15Z700005ZP005 ZC001'): siblings
+and the ARCHIVED-product WARN read catalog codes without it.
 """
 import copy
 import os
@@ -104,6 +122,7 @@ DEFAULTS = dict(
     unknown="-", womens_prefix="Womens ", history=[], product_class_types={},
     colour_families={}, default_gender="MEN", country_names={},
     colour_vote_bar=0.6,
+    title_style_number=False, colour_name_from_oc=False, type_newest_season=False, type_backed_only=False,
 )
 
 REQUIRED = ["vendor", "adapter", "sku_prefix", "cost_multiplier",
@@ -112,6 +131,7 @@ REQUIRED = ["vendor", "adapter", "sku_prefix", "cost_multiplier",
 OPTIONAL = ["oc_supplier", "oc_label", "oc_style_prefix", "join_key", "join_key_alt", "match_ignore", "size_map",
             "colour_codes", "colour_spelling", "heel_codes", "subcategory_types", "title_prefixes", "sheet",
             "source_kind", "hold", "price_round"]   # price_round: retired 2026-11-12, still in old configs, dropped
+OPTIONAL += ["colour_codes_confirmed_new", "title_spelling", "code_prefix"]   # NEW codes the buyer confirmed are not a live colour under another code
 OPTIONAL += ["sku_prefix_from", "season"]   # season: picked per run since 2026-11-16; an old config's is dropped
 
 KEYS = set(DEFAULTS) | set(REQUIRED) | set(OPTIONAL)
@@ -478,6 +498,22 @@ def _numbers(cfg, source):
     if isinstance(bar, bool) or not isinstance(bar, (int, float)) or not 0.5 < bar <= 1:
         raise BrandError(f"{source}: colour_vote_bar is the share of the live products a colour vote saw that its "
                          f"winner needs, a number above 0.5 and at most 1 (0.8 is 80%), got {bar!r}")
+    done = cfg.get("colour_codes_confirmed_new")
+    if done is not None and (not isinstance(done, list) or not all(isinstance(c, str) and c.strip() for c in done)):
+        raise BrandError(f"{source}: colour_codes_confirmed_new is a list of manufacture codes, got {done!r}")
+    pre = cfg.get("code_prefix")
+    if pre is not None:
+        try:
+            re.compile(pre)
+        except (re.error, TypeError) as e:
+            raise BrandError(f"{source}: code_prefix is a regular expression, got {pre!r}: {e}") from None
+    spell = cfg.get("title_spelling")
+    if spell is not None and (not isinstance(spell, Mapping) or not all(
+            isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip() for k, v in spell.items())):
+        raise BrandError(f"{source}: title_spelling maps a title word to its house spelling ('Ss: SS'), got {spell!r}")
+    for key in ("title_style_number", "colour_name_from_oc", "type_newest_season", "type_backed_only"):
+        if not isinstance(cfg.get(key), bool):
+            raise BrandError(f"{source}: {key} is true or false, got {cfg.get(key)!r}")
     cfg.pop("price_round", None)   # retail is never fitted or rounded since 2026-11-12; an old config's key is unused
 
 

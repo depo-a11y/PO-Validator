@@ -19,7 +19,7 @@ from .poxlsx import PO_HEADER, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITL
 from .resolve import Resolver, COLOUR, AI_OC, AI_NEW_SIZE, OFF_RUN, NO_RRP, split_code, worse
 
 PRICE_CHECK = "Every NEW row has a retail price"
-from .util import norm_size, sort_sizes, size_key, size_system, fmt_money, cost_currency, slug, store_sizes, \
+from .util import norm_code, norm_size, sort_sizes, size_key, size_system, fmt_money, cost_currency, slug, store_sizes, \
     size_clashes, one_name_per_size
 from .brand import GENDERS, prefix_mark, season_order
 import re   # noqa: E402 (printed_season)
@@ -245,7 +245,8 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             continue
 
         # ---- NEW: resolve now, emit after titles are de-duplicated -------------
-        cname, cn_src, cn_why = housestyle.colour_words(brand, *R.colour_name(code))
+        cname, cn_src, cn_why = housestyle.colour_words(
+            brand, *R.colour_name(code, l.get("colour_name") if brand.get("colour_name_from_oc") else None))
         gender, pclass = R.gender_of(code, l["gender"]), R.product_class_of(code, l["product_class"])
         ptype, t_src, t_why = R.product_type(code, pclass, gender)
         title, ti_src, ti_why = housestyle.new_title(brand, R, code, *R.title(code, pclass, cname))
@@ -265,8 +266,11 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
 
     if titler is not None and pending:
         checks += titler(pending, R)
+    _lead_style_numbers(pending, brand)
     _dedupe_titles(pending, R, brand, checks)
     housestyle.mark_live_titles(pending, catalog, checks)
+    checks += _placeholder_body_rows(pending) + _archived_rows(pending, R) + _type_fallback_rows(R) + _type_dispute_rows(R) + _colour_letter_rows(
+        pending, R, {norm_code(c) for c in brand.get("colour_codes_confirmed_new") or ()})
     checks += describe.run(pending, R, describer)
     for n in pending:
         l, code, eur = n["l"], n["code"], n["eur"]
@@ -500,6 +504,8 @@ def _dedupe_titles(pending, R, brand, checks):
                 if pre and not n["title"][0].startswith(pre):
                     n["title"] = [pre + n["title"][0], n["title"][1] if n.get("ai") else "rule",
                                   n["title"][2] + f"; '{pre.strip()}' prefix keeps it apart from a same-named product"]
+    if brand.get("title_style_number"):
+        _number_same_names(pending, R)
     groups = collections.defaultdict(list)
     for n in pending:
         groups[slug(n["title"][0])].append(n)
@@ -514,6 +520,53 @@ def _dedupe_titles(pending, R, brand, checks):
                                Detail=f"'{ns[0]['title'][0]}' -> /{key} already exists"))
             for n in ns:
                 n["title"][1] = "guess"
+
+
+def _type_fallback_rows(R):
+    """WARN naming each NEW product whose Type no live or past-PO sibling gave, with the Type taken and how."""
+    return [dict(Check=TYPE_FALLBACK_CHECK, Result="WARN",
+                 Detail=f"{len(R.type_fallbacks)} NEW product(s): " + "; ".join(
+                     f"{code}: {t} ({why})" for code, t, why in sorted(R.type_fallbacks))
+                        + ". No sibling carries a Type: check each")] if R.type_fallbacks else []
+
+
+def _placeholder_body_rows(pending):
+    """WARN naming each NEW product whose Body HTML would say 'Made in -' or carry a placeholder composition."""
+    hit = []
+    for n in pending:
+        gaps = [what for what, (v, *_) in (("composition", n["comp"]), ("made in", n["made"]))
+                if str(v or "").strip().casefold() in describe.PLACEHOLDERS]
+        if gaps:
+            hit.append(f"{n['title'][0]} ({n['code']}): {' and '.join(gaps)}")
+    return [dict(Check=PLACEHOLDER_BODY_CHECK, Result="WARN",
+                 Detail=f"{len(hit)} NEW product(s) with 'Made in -' or a placeholder composition: " + "; ".join(hit)
+                        + ". Fill from the line sheet or the labels")] if hit else []
+
+
+def _number_same_names(pending, R):
+    """brand title_style_number: a NEW title another NEW product or a live handle already has takes the first free
+    number after it, "<title> 2", the house's own way for a same-named product (live "Z90000 Belt in Black 2",
+    handle -2): a style ordered in a second fabric or colour code that names the same colour. The first NEW product of
+    a name the store does not hold keeps it."""
+    groups = collections.defaultdict(list)
+    for n in pending:
+        groups[slug(n["title"][0])].append(n)
+    used = set(groups)
+    for key, ns in groups.items():
+        taken = R.handle_taken(ns[0]["title"][0])
+        if len(ns) < 2 and not taken:
+            continue
+        for i, n in enumerate(ns):
+            if i == 0 and not taken:
+                continue
+            title, k = n["title"][0], 2
+            while R.handle_taken(f"{title} {k}") or slug(f"{title} {k}") in used:
+                k += 1
+            used.add(slug(f"{title} {k}"))
+            apart = f"the live /{key}" if taken else f"{ns[0]['code']}, a NEW product of the same name"
+            n["title"] = [f"{title} {k}", n["title"][1] if n.get("ai") else "rule",
+                          f"{n['title'][2]}; ' {k}' keeps it apart from {apart} (house style for a same-named "
+                          "product, brand title_style_number)"]
 
 
 def _off_run(size, live):
@@ -531,6 +584,69 @@ def money_matches(value, oc_value):
 def oc_value(lines):
     """The OC's own value in its source unit: every ordered size x its line's unrounded unit price."""
     return sum(sum(l["sizes_norm"].values()) * l["price"] for l in lines)
+
+
+LEAD_NUMBER = re.compile(r"^(?=[A-Z0-9]*\d)[A-Z0-9]{4,}\s+", re.I)   # a title's leading style number
+TYPE_DISPUTE_CHECK = "NEW Type where live siblings disagree"
+ARCHIVED_CHECK = "NEW line is not an ARCHIVED product"
+TYPE_FALLBACK_CHECK = "NEW Type not from a live or past-PO sibling"
+PLACEHOLDER_BODY_CHECK = "NEW Body HTML has a composition and a country of origin"
+COLOUR_LETTER_CHECK = "NEW colour code differs from a live one by its first letter only"
+
+
+def _lead_style_numbers(pending, brand):
+    """brand title_style_number: every NEW title starts with its OC line's own style, never a number a sibling's
+    title started with (a live title can carry a cut-off one)."""
+    if not brand.get("title_style_number"):
+        return
+    for n in pending:
+        style = str(n["l"].get("style") or "").strip()
+        if not style:
+            continue
+        for key in ("title", "name"):
+            text, src, why = n[key]
+            m = LEAD_NUMBER.match(text)
+            rest = text[m.end():] if m else text
+            if text.startswith(style + " ") and (not m or m.group(0).strip() == style):
+                continue
+            said = f"; '{m.group(0).strip()}' from the sibling's title dropped" if m else ""
+            n[key] = [f"{style} {rest}", src, f"{why}; led by the line's style {style} (brand title_style_number){said}"]
+        n["name"] = tuple(n["name"])
+
+
+def _type_dispute_rows(R):
+    if not R.type_disputes:
+        return []
+    return [dict(Check=TYPE_DISPUTE_CHECK, Result="WARN", Detail="; ".join(
+        f"{code}: {label} siblings carry {', '.join(kinds)}; "
+        + (f"took {t}, the newest season's ({season or 'no season'})" if t else "left blank")
+        for code, label, kinds, t, season in R.type_disputes) + ". Check each Type.")]
+
+
+def _archived_rows(pending, R):
+    """WARN naming each NEW line whose code is an ARCHIVED product's (read without the brand's code_prefix)."""
+    hit = [f"{n['code']} = archived {p['code']} '{p['title']}' ({p.get('season') or 'no season'}, /{p['handle']})"
+           for n in pending for p in R.archived_matches(n["code"])]
+    return [dict(Check=ARCHIVED_CHECK, Result="WARN",
+                 Detail=f"{len(hit)} NEW line(s) are ARCHIVED products: " + "; ".join(hit)
+                        + ". Decide whether each is a new product or the archived one brought back")] if hit else []
+
+
+def _colour_letter_rows(pending, R, confirmed=()):
+    """A NEW line whose colour code is a live product's of the same style+fabric but for its first letter
+    (Q9099 ordered, R9099 live): the same colour under another code, or a new colour. The join is left alone."""
+    hit = []
+    for n in pending:
+        _, body, colour = split_code(n["code"])
+        for p in R.siblings(n["code"], "fabric"):
+            _, pbody, pc = split_code(p["code"])
+            if pbody == body and len(pc) == len(colour) > 1 and pc[1:] == colour[1:] and pc[0] != colour[0]:
+                said = "NEW, buyer confirmed different colour" if n["code"] in confirmed else "ask the brand"
+                hit.append(f"{n['code']} (new) vs live {p['code']} ({p['handle']}): {said}")
+    return [dict(Check=COLOUR_LETTER_CHECK, Result="WARN",
+                 Detail="; ".join(sorted(set(hit))) + ". Where it says ask the brand, find out whether it is the live "
+                                                       "colour under another code before importing: a NEW product may "
+                                                       "duplicate a live one")] if hit else []
 
 
 def _money_cells(cell, row, R, brand, eur, qty):
@@ -575,7 +691,9 @@ def _draft_checks(docs, lines, rows, R, brand, catalog, tag_lookup, dup):
         out.append(dict(Check="Each join key on one OC line", Result="WARN", Detail=f"repeated: {dup}"))
     new = [r for r in rows if r["Command"] == "NEW"]
     types = set(tag_lookup)
-    badt = sorted({r["Type"] or "(blank)" for r in new if r["Type"] not in types})
+    blank_t = sorted({(r[CODE], r["Title"]) for r in new if not r["Type"]})
+    badt = sorted({r["Type"] for r in new if r["Type"] and r["Type"] not in types}) + (
+        [f"(blank) on {len(blank_t)} product(s): " + "; ".join(f"{t} ({c})" for c, t in blank_t)] if blank_t else [])
     out.append(dict(Check="Every NEW Type is in expected_tags.xlsx", Result="FAIL" if badt else "PASS",
                     Detail=", ".join(badt) or f"{len({r['Type'] for r in new})} Types"))
     mt = [r for r in rows if r["Command"] == "MERGE" and r["Type"] not in types]

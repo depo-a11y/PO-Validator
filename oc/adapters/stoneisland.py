@@ -33,7 +33,8 @@ confirmation: the confirmation can still drop lines it will not produce, so ever
 flagged Cancelled is not ordered: it is left out and named, with its units and value, in the Checks. The gates are the
 PDF's: qty x price = value on every row, no discount, one order, season, line and currency per file, and every row of
 a line naming the same product, colour and price. The export prints no totals, so they are the lines' own and the
-Checks say so. Row numbers have gaps where lines were taken out of the proposal, so no gap is refused.
+Checks say so. It prints no issuer either (issuer_printed False): the config's oc_supplier is checked on the PDF, and
+the export is held to its oc_label. Row numbers have gaps where lines were taken out of the proposal, so no gap is refused.
 """
 import datetime
 import os
@@ -399,8 +400,8 @@ def parse_export(path):
     d = dict(doc=doc, date=date.strftime("%d/%m/%Y") if isinstance(date, datetime.datetime) else None, lines=[],
              pages=[], currency=str(r0["Currency"]).strip(), label=str(r0["Descr. Line"]).strip(), issuer=None,
              season=season, season_text=season_text, season_code=str(r0["Season"]).strip(), gender=None,
-             source="order export", file=name, notes=[], cancelled=[],
-             recomputed=["the order's totals (the export prints none)"])
+             source="order export", file=name, notes=[], cancelled=[], issuer_printed=False,
+             recomputed=["totals (the export prints none)"])
     d["collection"] = " ".join(x for x in (d["label"], season_text) if x) or None
     by_row = {}
     for r in recs:

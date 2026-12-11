@@ -309,9 +309,10 @@ def test_a_style_family_type_the_cart_contradicts_shows_both(tmp_path):
 
 def test_a_new_type_left_blank_is_named_not_counted(tmp_path):
     rows = [dict(ROWS[0], sub="Mystery")] + ROWS[1:]
-    _, _, checks, _ = _draft(tmp_path, rows=rows)
+    po, _, checks, _ = _draft(tmp_path, rows=rows)
     (t,) = _check(checks, "Every NEW Type is in expected_tags.xlsx")
-    assert t["Result"] == "FAIL" and t["Detail"] == "(blank)"
+    (new,) = {(r["Title"], r["Metafield: my_fields.manufacture_code"]) for r in po if r["Command"] == "NEW" and not r["Type"]}
+    assert t["Result"] == "FAIL" and t["Detail"] == f"(blank) on 1 product(s): {new[0]} ({new[1]})"
 
 
 def test_a_new_title_an_active_live_product_already_has_is_amber_and_warned(tmp_path):
