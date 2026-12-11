@@ -246,18 +246,34 @@ def check_delivery_files(folder_found, names, invoice, path):
     return Check(name, BLOCK if problems else PASS, problems, details)
 
 
-def check_delivery_sheet(sheet_title, rows, tranche, po_qty):
+def tranche_column(header, tranche, invoices=()):
+    """The tranche's quantity column. Brands like Margiela keep an invoice column beside the
+    delivered one (`1D` and `1D - MM 19961`); the draft-PO run writes the invoice column at
+    order time, so a `<tranche> ...` header naming one of the PO's invoices wins over `<tranche>`."""
+    wants = {norm_invoice(i) for i in invoices if norm_invoice(i)}
+    t = norm(tranche)
+    for i, h in enumerate(header):
+        nh = norm(h)
+        if nh.startswith(t + " ") and any(w in norm_invoice(m) or norm_invoice(m) in w
+                                          for m in re.findall(r"\d{4,}", nh) for w in wants):
+            return i
+    return header_index(header, tranche)
+
+
+def check_delivery_sheet(sheet_title, rows, tranche, po_qty, invoices=()):
     """rows: the brand delivery sheet's first tab. po_qty: {SKU: qty} from the PO CSV."""
     name = "Delivery sheet"
     if rows is None:
         return Check(name, BLOCK, ["No '<Brand> <Season> Delivery' sheet in the Delivery folder."])
     header = rows[0] if rows else []
-    t_col, sku_col = header_index(header, tranche), header_index(header, "Variant SKU", "SKU")
+    invoices = split_invoices(invoices) if isinstance(invoices, str) else list(invoices)
+    t_col, sku_col = tranche_column(header, tranche, invoices), header_index(header, "Variant SKU", "SKU")
     if sku_col is None:
         return Check(name, BLOCK, [f"'{sheet_title}' has no 'Variant SKU' column."])
     if t_col is None:
         return Check(name, BLOCK, [f"'{sheet_title}' has no '{tranche}' column. Add it and fill in "
                                    "the delivered quantity per SKU."])
+    tranche = str(header[t_col]).strip()
     sheet_qty = {}
     for r in rows[1:]:
         sku, q = str(cell(r, sku_col)).strip(), to_number(cell(r, t_col))
@@ -386,7 +402,8 @@ def run_gate(g, cfg, po_qty, invoice, brand, season, tranche, invoice_value=None
         else:
             sh = sheets[0]
             first_tab = g.sheet_tabs(sh["id"])[0]
-            checks.append(check_delivery_sheet(sh["name"], g.values(sh["id"], first_tab), tranche, po_qty))
+            checks.append(check_delivery_sheet(sh["name"], g.values(sh["id"], first_tab), tranche, po_qty,
+                                                split_invoices(invoice)))
     except Exception as e:
         done = {c.name for c in checks}
         for n in ("Delivery files", "Delivery sheet"):

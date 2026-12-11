@@ -174,3 +174,10 @@ def test_delivery_update_duplicate_used_header_blocks_but_unused_duplicate_does_
     assert dg.check_delivery_update([hdr] + UPDATE_ROWS[1:], "900001", "1D", 7).status == dg.PASS
     hdr = UPDATE_ROWS[0] + ["Total Qty"]
     assert "more than one" in dg.check_delivery_update([hdr] + UPDATE_ROWS[1:], "900001", "1D", 7).problems[0]
+
+
+def test_delivery_sheet_prefers_the_invoice_column_beside_the_delivered_one():
+    hdr = ["Variant SKU", "1D", "1D - MM 19961"]
+    rows = [hdr, ["AB001", "", "4"], ["AB002", "", "2"], ["AB003", "", "1"]]
+    assert dg.check_delivery_sheet("MM", rows, "1D", PO_QTY, ["2026/31/0019961"]).status == dg.PASS
+    assert dg.check_delivery_sheet("MM", rows, "1D", PO_QTY, ["999999"]).status == dg.BLOCK
