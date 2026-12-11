@@ -147,3 +147,31 @@ def test_a_malformed_size_scale_is_refused_by_name(bad):
 def test_size_scale_normalises_names():
     got = brandm._size_scale({"when": [" ⅓ "], "WOMEN": {"05": 5, "37⅓": "6"}}, "x")
     assert got == {"when": ["⅓"], "maps": {"WOMEN": {"5": "5", "37⅓": "6"}}}
+
+
+def test_a_config_file_size_scale_reaches_the_draft_normalised():
+    text = "\n".join(["vendor: X", "adapter: ai", "sku_prefix: {S/S: XS}", "cost_multiplier: 1.5",
+                      "cost_currency: EUR", "margin_floor: 2.5", "oc_supplier: [X Ltd]", "join_key: '{style} {colour}'",
+                      "size_scale: {when: ['⅓'], WOMEN: {'05': 5, '37⅓': '6'}}"])
+    assert brandm.from_text(text, "x.yaml", "x")["size_scale"] == {"when": ["⅓"], "maps": {"WOMEN": {"5": "5", "37⅓": "6"}}}
+
+
+def test_a_name_in_no_size_system_is_flagged_even_where_a_live_product_already_carries_it(tmp_path, monkeypatch):
+    global LIVE
+    keep = LIVE
+    LIVE = LIVE + (("5", "Pant in Black", "WOMEN CLOTHING PANTS", "ZZ0304 B1", ["T.42"]),)
+    try:
+        _, review, c, _ = _draft(tmp_path, monkeypatch, _docs({"T.42": 1}, pclass="PANTS"), _brand())
+    finally:
+        LIVE = keep
+    assert "ZZ0900 B1 T.42 on NEW" in c[UNKNOWN_SIZE_CHECK]["Detail"]
+    assert _size_cells(review)["T.42"]["Source"] == UNKNOWN_SIZE
+
+
+def test_a_scaled_size_keeps_its_printed_ean(tmp_path, monkeypatch):
+    docs = _docs({"36": 1, "37⅓": 2})
+    docs[0]["lines"][0]["ean"] = {"36": "0000000000017", "37⅓": "0000000000024"}
+    rows, _, _, _ = _draft(tmp_path, monkeypatch, docs, _brand())
+    gtin = "Variant Metafield: Variant.gtin [single_line_text_field]"
+    assert {(r["Option2 Value"], str(r[gtin])) for r in rows if r["Order Qty"]} == \
+        {("5", "0000000000017"), ("6", "0000000000024")}
