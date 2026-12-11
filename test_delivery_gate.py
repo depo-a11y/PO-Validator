@@ -148,3 +148,29 @@ def test_cli_exit_codes(tmp_path, capsys):
     assert dg.main(args, cfg=CFG, google=FakeGoogle(tranche_files=())) == 1
     assert "BLOCKED" in capsys.readouterr().out
     assert dg.main(args, cfg={}, google=None) == 1
+
+
+def test_invoice_numbers_fold_zeros_per_digit_run_like_the_tracker():
+    assert dg.norm_invoice("2026/31/0017210") == dg.norm_invoice("2026/31/17210")
+    assert dg.norm_invoice("0046171") == dg.norm_invoice("46171")
+
+
+def test_delivery_update_header_on_row_2_and_season_prefixed_tranche():
+    rows = [["SS25 deliveries"], UPDATE_ROWS[0], ["", "", "", "FW26 1D", "", "", "", "USD", "Represent",
+                                                  "", "R-0012", "5", "500"]]
+    assert dg.check_delivery_update(rows, "R-12", "1D", 5).status == dg.PASS
+
+
+def test_delivery_update_several_invoices_sum_to_the_po():
+    rows = UPDATE_ROWS + [["", "", "", "1D", "", "", "", "JPY", "Sacai", "", "00581642", "3", "1000"]]
+    rows[2] = ["", "", "", "1D", "", "", "", "JPY", "Sacai", "", "00581641", "4", "2000"]
+    assert dg.check_delivery_update(rows, "581641, 581642", "1D", 7, invoice_value=3000).status == dg.PASS
+    c = dg.check_delivery_update(rows, ["581641", "581699"], "1D", 7)
+    assert c.status == dg.BLOCK and "581699" in c.problems[0]
+
+
+def test_delivery_update_duplicate_used_header_blocks_but_unused_duplicate_does_not():
+    hdr = UPDATE_ROWS[0] + ["Status"]
+    assert dg.check_delivery_update([hdr] + UPDATE_ROWS[1:], "900001", "1D", 7).status == dg.PASS
+    hdr = UPDATE_ROWS[0] + ["Total Qty"]
+    assert "more than one" in dg.check_delivery_update([hdr] + UPDATE_ROWS[1:], "900001", "1D", 7).problems[0]

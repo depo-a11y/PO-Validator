@@ -87,8 +87,16 @@ def norm(value):
 
 
 def norm_invoice(value):
-    """Invoice numbers compare without spaces, slashes, dashes, dots or leading zeros."""
-    return re.sub(r"[\s/\-.]", "", str(value or "")).lstrip("0").lower()
+    """Invoice numbers compare as marais-delivery-tracker's PO receipt step does: case and
+    punctuation folded, and leading zeros of each digit run folded, so `2026/31/0017210` and
+    `2026/31/17210` (Margiela vs JAS) and `0046171` and `46171` are one number."""
+    s = re.sub(r"\d+", lambda m: m.group().lstrip("0") or "0", str(value or "").lower())
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def split_invoices(value):
+    """'A, B' -> ['A', 'B']: a PO's Reference number may list several invoices."""
+    return [t.strip() for t in re.split(r"[,;]", str(value or "")) if t.strip()]
 
 
 def invoice_tokens(cell):
@@ -144,60 +152,81 @@ def fmt(n):
 
 # ---------------------------------------------------------------- the three checks (pure)
 
-def check_delivery_update(rows, invoice, tranche, expected_qty, brand=None, invoice_value=None):
-    """rows: the season tab as a list of lists, header in the first row that has `Invoice No`."""
+def check_delivery_update(rows, invoices, tranche, expected_qty, brand=None, invoice_value=None):
+    """rows: the season tab as a list of lists. invoices: one invoice number or a list (a PO may
+    cover several invoices, each with its own row). The rows' Total Qty must add up to the PO's
+    units and, when given, their INV Value to invoice_value."""
     name = "Delivery update"
-    hdr_at = next((i for i, r in enumerate(rows[:5]) if header_index(r, "Invoice No") is not None), None)
+    invoices = split_invoices(invoices) if isinstance(invoices, str) else list(invoices)
+    # The header is on row 1 on SS26+ and row 2 on older tabs; never assume row 1.
+    hdr_at = next((i for i, r in enumerate(rows[:7]) if header_index(r, "Invoice No") is not None), None)
     if hdr_at is None:
         return Check(name, BLOCK, ["Could not find an 'Invoice No' column on the season tab."])
     header = rows[hdr_at]
-    col = {k: header_index(header, *v) for k, v in {
-        "delivery": ("Delivery",), "brand": ("BRANDS", "Brand"), "invoice": ("Invoice No",),
-        "pf": ("PF No",), "qty": ("Total Qty",), "value": ("INV Value",)}.items()}
-    want = norm_invoice(invoice)
-    hits = [(i + hdr_at + 2, r) for i, r in enumerate(rows[hdr_at + 1:])
-            if want in invoice_tokens(cell(r, col["invoice"])) | invoice_tokens(cell(r, col["pf"]))]
-    if not hits:
-        return Check(name, BLOCK, [f"No row has invoice {invoice}. Add the shipment's row to the "
-                                   f"season tab before creating the PO."])
-    if len(hits) > 1:
-        return Check(name, BLOCK, [f"Invoice {invoice} is on {len(hits)} rows "
-                                   f"({', '.join(str(n) for n, _ in hits)}); keep one."])
-    rownum, row = hits[0]
-    problems, details = [], [f"Row {rownum}: {cell(row, col['brand']).strip()} "
-                             f"{cell(row, col['delivery']).strip()}, invoice {cell(row, col['invoice']).strip()}"]
-    if norm(cell(row, col["delivery"])) != norm(tranche):
-        problems.append(f"Row {rownum} Delivery is '{cell(row, col['delivery']).strip() or 'blank'}', "
-                        f"expected '{tranche}'.")
-    qty = to_number(cell(row, col["qty"]))
-    if qty is None or abs(qty - expected_qty) > 1e-6:
-        problems.append(f"Row {rownum} Total Qty is {fmt(qty)}, the PO has {fmt(expected_qty)} units.")
-    if invoice_value is not None:
+    wanted = {"delivery": ("Delivery",), "brand": ("BRANDS", "Brand"), "invoice": ("Invoice No",),
+              "pf": ("PF No",), "qty": ("Total Qty",), "value": ("INV Value",)}
+    # A duplicated header is an error, never last-wins (the tab has 'Status' twice).
+    dupes = [n for n in sum(wanted.values(), ()) if sum(norm(h) == norm(n) for h in header) > 1]
+    if dupes:
+        return Check(name, BLOCK, [f"The season tab has more than one '{dupes[0]}' column."])
+    col = {k: header_index(header, *v) for k, v in wanted.items()}
+    problems, details, total_qty, total_val, missing = [], [], 0.0, 0.0, False
+    for invoice in invoices:
+        want = norm_invoice(invoice)
+        hits = [(i + hdr_at + 2, r) for i, r in enumerate(rows[hdr_at + 1:])
+                if want in invoice_tokens(cell(r, col["invoice"])) | invoice_tokens(cell(r, col["pf"]))]
+        if not hits:
+            problems.append(f"No row has invoice {invoice}. Add the shipment's row to the season tab "
+                            "before creating the PO.")
+            missing = True
+            continue
+        if len(hits) > 1:
+            problems.append(f"Invoice {invoice} is on {len(hits)} rows "
+                            f"({', '.join(str(n) for n, _ in hits)}); keep one.")
+            missing = True
+            continue
+        rownum, row = hits[0]
+        delivery = str(cell(row, col["delivery"])).strip()
+        details.append(f"Row {rownum}: {cell(row, col['brand']).strip()} {delivery}, "
+                       f"invoice {cell(row, col['invoice']).strip()}, qty {cell(row, col['qty']).strip()}")
+        # 'FW26 1D' is how some brands label a tranche; the tranche is its last word.
+        if not delivery or norm(delivery.split()[-1]) != norm(tranche):
+            problems.append(f"Row {rownum} Delivery is '{delivery or 'blank'}', expected '{tranche}'.")
+        qty = to_number(cell(row, col["qty"]))
+        if qty is None:
+            problems.append(f"Row {rownum} Total Qty is blank.")
+        total_qty += qty or 0
         val = to_number(cell(row, col["value"]))
-        if val is None or abs(val - invoice_value) > 0.005:
-            problems.append(f"Row {rownum} INV Value is {fmt(val)}, the invoice is {fmt(invoice_value)}.")
-    if brand and norm(brand) not in norm(cell(row, col["brand"])) and \
-            norm(cell(row, col["brand"])) not in norm(brand):
-        details.append(f"Note: BRANDS is '{cell(row, col['brand']).strip()}', not '{brand}' "
-                       "(labels vary by season, so this does not block).")
+        if invoice_value is not None and val is None:
+            problems.append(f"Row {rownum} INV Value is blank.")
+        total_val += val or 0
+        label = norm(cell(row, col["brand"]))
+        if brand and norm(brand) not in label and label not in norm(brand):
+            details.append(f"Note: BRANDS is '{cell(row, col['brand']).strip()}', not '{brand}' "
+                           "(labels vary by season, so this does not block).")
+    if not missing:
+        if abs(total_qty - expected_qty) > 1e-6:
+            problems.append(f"Total Qty is {fmt(total_qty)}, the PO has {fmt(expected_qty)} units.")
+        if invoice_value is not None and abs(total_val - invoice_value) > 0.005:
+            problems.append(f"INV Value is {fmt(total_val)}, the invoice is {fmt(invoice_value)}.")
     return Check(name, BLOCK if problems else PASS, problems, details)
 
 
-def classify_files(names, invoice):
+def classify_files(names, invoices):
     """(invoice_files, support_files) among the tranche folder's file names."""
-    want = norm_invoice(invoice)
+    wants = {norm_invoice(i) for i in (split_invoices(invoices) if isinstance(invoices, str) else invoices)}
     invoices, support = [], []
     for n in names:
         if GENERATED_RE.search(n):
             continue
         low = n.lower()
         words = set(re.split(r"[^a-z]+", low))
-        has_inv = want and want in norm_invoice(n)
+        has_inv = any(w and w in norm_invoice(n) for w in wants)
         if (has_inv or any(w in words or w in low for w in INVOICE_WORDS if len(w) > 3)
                 or "inv" in words) and not any(w in low for w in ("packing", "proforma")):
             invoices.append(n)
         elif any((w in words) if len(w) <= 3 else (w in low) for w in SUPPORT_WORDS) or \
-                any(norm_invoice(m) != want for m in LONG_NUMBER_RE.findall(n)):
+                any(norm_invoice(m) not in wants for m in LONG_NUMBER_RE.findall(n)):
             support.append(n)
     return invoices, support
 
@@ -386,11 +415,11 @@ def config_from(*mappings):
 def main(argv=None, cfg=None, google=None):
     ap = argparse.ArgumentParser(description="Block a Shopify PO until the delivery records are updated.")
     ap.add_argument("--po-csv", required=True, help="the shopify_purchase_order.csv to be imported")
-    ap.add_argument("--invoice", required=True, help="supplier invoice number (the PO's Reference number)")
+    ap.add_argument("--invoice", required=True, help="supplier invoice number(s), comma-separated, as in the PO's Reference number")
     ap.add_argument("--brand", required=True)
     ap.add_argument("--season", required=True, help="e.g. SS27")
     ap.add_argument("--tranche", required=True, help="e.g. 1D")
-    ap.add_argument("--invoice-value", type=float, help="invoice total, to check the row's INV Value")
+    ap.add_argument("--invoice-value", type=float, help="invoice total (all invoices), to check INV Value")
     a = ap.parse_args(argv)
     try:
         with open(a.po_csv, encoding="utf-8-sig") as f:
