@@ -116,10 +116,6 @@ def case_invoice(tmp_path, monkeypatch):
     return _ai_read(tmp_path, monkeypatch, lambda d: d.update(document_kind="invoice"))
 
 
-def case_unmapped_colour(tmp_path, monkeypatch):
-    return _ai_read(tmp_path, monkeypatch, lambda d: None, tai._cfg(colour_codes={"GREY": "GR"}))
-
-
 def case_wrong_cart(tmp_path, monkeypatch):
     pdf = tai.make_pdf(tmp_path / "oc.pdf", tai.PDF_LINES)
     ts_docs = base._docs()
@@ -151,9 +147,6 @@ DRAFT_CASES = {
     "invoice": (case_invoice, ai.KIND_CHECK, "the AI read this as a invoice", [1],
                 answer("This is an invoice: it lists what shipped, not what was ordered.",
                        "Upload the order confirmation.", pages=[1])),
-    "unmapped colour": (case_unmapped_colour, "Every OC colour has a code in the brand config (colour_codes)",
-                        "Black", [1], answer("The colour Black has no store code in the brand config.",
-                                             "Ask Colwyn to add Black to colour_codes.", "colwyn")),
     "wrong cart": (case_wrong_cart, "Cart matches this OC", "wrong cart for this OC", [1],
                    answer("The cart shares no code with the confirmation.", "Upload this season's cart.")),
 }

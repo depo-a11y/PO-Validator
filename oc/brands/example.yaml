@@ -37,9 +37,19 @@ oc_label: EX                   # the label, for a reader that serves several: ot
                                # Brand field against it when set
 # join_key: "{style} {colour_code}"  # how the store's manufacture_code is built from an OC line, from {style},
                                # {fabric}, {colour}, {colour_code}. Default (otb): "{style}{fabric} {colour}"
-# colour_codes:                # {colour_code}: OC colour (any case) -> store colour code; an OC colour
-#   GREY: GR                   # missing here stops the draft and is named
-#   BLACK: BK
+# colour_codes:                # {colour_code}: OC colour (any case) -> store colour code. A line whose colour
+#   GREY: GR                   # is missing here joins by join_key_alt when that finds a live product (an amber
+#   BLACK: BK                  # MERGE), else by colour_codes_live, else is drafted as a FLAG row for a person
+# colour_codes_live: true      # a colour missing from colour_codes joins the ONE live product of its style whose
+                               # title or colour option is the printed colour name (amber MERGE); none or several
+                               # is a FLAG row. Default false
+# placeholder_codes: [TBU, TBC, TBA]   # (the default) style codes a supplier prints before a style has one: such a
+                               # line is a FLAG row with its code blank
+# flag_lines:                  # lines for a person to write (FLAG rows: sizes, quantities and cost filled, code
+#   - code: ZZ0001 BK          # as printed, the reason in the Flag column). code: the line's join_key or
+#     reason: a reorder        # join_key_alt code or printed style; doc: its document number. Finalize refuses a
+#   - doc: "R-001"             # FLAG row until a person sets its Command to NEW or MERGE
+#     reason: reorders, check each against the agent
 # size_map:                    # printed OC size -> the store's size, applied before sizes are matched to live
 #   31x34: 31                  # variants (each a word or number). Without it a printed size keeps its own name
                                # unless the store holds the same size spelled differently: IT 42 = 42, OSFM = O/S

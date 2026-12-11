@@ -76,17 +76,18 @@ def _explain(e):
     print(explain.as_text(e))
 
 
-def _read(args, b):
-    """The OC through the brand's reader (or --reader ai), its reader and gate rows printed. Exits on a FAIL."""
+def _read(args, b, colours=True):
+    """The OC through the brand's reader (or --reader ai), its reader and gate rows printed. Exits on a FAIL, and, for
+    `colours`, on an OC colour colour_codes lacks (a draft flags such a line instead)."""
     docs, checks, _ = service.read_oc(args.oc, b, getattr(args, "reader", None))
     _print_checks(checks)
     if docs is None:
         if getattr(args, "ai_explain", False):
             _explain(service.explain_draft(args.oc, checks, b))
         raise SystemExit(1)
-    colours = brandm.unmapped_colours(b, docs)
-    if colours:
-        raise SystemExit(str(brandm.ColourCodeError(colours)))
+    missing = brandm.unmapped_colours(b, docs) if colours else []
+    if missing:
+        raise SystemExit(str(brandm.ColourCodeError(missing)))
     return docs, checks
 
 
@@ -122,7 +123,7 @@ def cmd_draft(args):
     from . import draft, poxlsx
     b, cat, hist, tags = _common(args)
     if args.oc:
-        docs, rchecks = _read(args, b)
+        docs, rchecks = _read(args, b, colours=False)
         cart = _cart(args)
     else:
         docs, rchecks, cart = _cart_order(args, b)

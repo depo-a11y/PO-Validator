@@ -357,7 +357,10 @@ naming it, so a misspelt `on_hold:` cannot load a brand unheld.
 header holds the style, colour (code and/or name), size, quantity, unit price, line value and currency, and,
 optionally, the RRP, EAN, HS code, country of origin, description, gender and order number. Sizes are one row per
 size (`columns: size` and `qty`), a matrix with one column per size (`size_columns`), or (size, qty, size price)
-column groups as NuORDER exports them (`size_pairs`). The module docstring shows every key. A sheet brand needs
+column groups as NuORDER exports them (`size_pairs`). Where one size column's header stacks several size systems
+("XS 44 28", Amiri's order sheet), `columns: sizing: <header>` maps the column that lists each row's own size names
+in order ("XS, S, M"): the k-th size column takes the k-th name, which must be one its header prints, and a quantity
+past the names is a problem. The module docstring shows every key. A sheet brand needs
 `join_key`; `oc_supplier` and `oc_label` need the column that prints them.
 
 For exports that are not a plain order form: `select` (`{column, values}`: only rows whose column holds one of the
@@ -447,7 +450,22 @@ An `ai` brand config needs `oc_supplier` and `join_key`; the config fails to loa
 is. `join_key` builds the store's manufacture_code from an OC line: a template over `{style}`, `{fabric}`,
 `{colour}` and `{colour_code}`. The default (otb) is `{style}{fabric} {colour}`, today's Margiela rule. A brand
 whose store code ends in a short colour code where its OC prints the colour name uses `{style} {colour_code}` with
-`colour_codes: {GREY: GR, ...}`; an OC colour missing from that table stops the draft, naming every one.
+`colour_codes: {GREY: GR, ...}`. A line whose colour that table lacks no longer stops the draft: it joins by
+`join_key_alt` when that finds a live product, or with `colour_codes_live: true` by the one live product of its style
+whose title or colour option is the printed colour name (each an amber MERGE that says how it joined), and is
+otherwise drafted as a FLAG row.
+
+### FLAG rows: what the tool is unsure of, a person writes
+
+"If it is unsure, just get a human to write it, we just need a skeleton to go off" (Colwyn, 2026-12-11). A line the
+tool cannot place with certainty is a FLAG row (Command `FLAG`): its sizes, quantities and cost filled, its code as
+printed or blank, every cell amber, the reason in the last column, `Flag`, and in a Review row. The Checks sheet lists
+them under "Flagged lines" (a WARN, so the workbook still comes out). A line is flagged when its style is a placeholder
+(`placeholder_codes`, default TBU, TBC, TBA: the code is left blank), when `flag_lines` names it (`{code: ..., reason:
+...}` by its code or printed style, `{doc: ..., reason: ...}` by its document), when its colour has no code (above), or
+when its code is more than one live product ("Join key resolves to one live product", now a WARN naming them).
+Finalize refuses every FLAG row ("Every PO row is NEW or MERGE") and every NEW row with no manufacture code, so a
+person writes the line, sets its Command to NEW or MERGE and clears its Flag cell before anything is imported.
 
 Tests run offline against a fake client and a synthetic PDF (`tests/test_oc_ai.py`). `OC_AI_LIVE=1` runs the one
 real-API test, which costs money.

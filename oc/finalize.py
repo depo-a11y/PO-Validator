@@ -97,6 +97,7 @@ NO_COLOUR_CHECK = "Every NEW Title names its colour"
 # PU-new writes each row's season and PU-merge sets one season on every re-bought product, so a PO is one season: the
 # store's spelling, offered by the catalog (catalog.offered_seasons), and the one picked for the run when one is.
 SEASON_CHECK = "One season on every PO row, the one picked, in the store's spelling"
+NO_CODE_CHECK = "Every NEW row has a manufacture code"   # a FLAG row's blank code, kept when Command became NEW
 
 
 def run_id(out_prefix):
@@ -157,8 +158,15 @@ def run(po_path, brand, catalog, out_prefix, vendors=None):
     merge = [r for r in rows if _cmd(r) == "MERGE"]
     other = [r for r in rows if _cmd(r) not in ("NEW", "MERGE")]
     if other:
+        flags = [r["_row"] for r in other if _cmd(r) == "FLAG"]
         checks.append(dict(Check="Every PO row is NEW or MERGE", Result="FAIL",
-                           Detail=f"rows {[r['_row'] for r in other]}"))
+                           Detail=f"rows {[r['_row'] for r in other]}" + (
+                               f"; FLAG row(s) {flags} are left for a person: write each line (its Flag cell says "
+                               "why), then set its Command to NEW or MERGE" if flags else "")))
+    no_code = [r["_row"] for r in new if not norm_code(r.get(CODE))]
+    if no_code:
+        checks.append(dict(Check=NO_CODE_CHECK, Result="FAIL",
+                           Detail=f"rows {no_code} have no {CODE}: write the store's code on each"))
     season, problem = _season(new + merge, brand.get("season"), catalog)
     if problem:
         checks.append(dict(Check=SEASON_CHECK, Result="FAIL", Detail=problem))

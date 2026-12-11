@@ -203,9 +203,13 @@ def test_a_missing_middle_page_trips_the_totals(pdf):
                      _net("TCSS99P0001", "USD 1,628.00", "USD 3,271.00")]
 
 
-def test_a_page_after_the_totals_is_a_problem(pdf):
-    assert problems(pdf(extra_page=True)) == ["TCFW99P0001 p3: a page after the printed totals that starts no new "
-                                              "proforma invoice"]
+def test_a_page_after_the_totals_with_no_order_line_is_not_read(pdf):
+    assert problems(pdf(extra_page=True)) == []
+
+
+def test_a_page_after_the_totals_with_money_on_it_is_a_problem(pdf):
+    assert problems(pdf(extra_page="Deposit due $1,000.00")) == [
+        "TCFW99P0001 p3: a page after the printed totals that starts no new proforma invoice"]
 
 
 def test_a_page_before_the_proforma_belongs_to_no_document(pdf):

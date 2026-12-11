@@ -122,11 +122,13 @@ def test_a_draft_without_the_key_is_unchanged(cat):
     assert {(r["Command"], r[CODE]) for r in rows} == {("NEW", "ZZ-0001 A1")}
 
 
-def test_a_draft_with_two_live_codes_for_one_line_fails_naming_both(cat):
-    _, _, checks, _ = build(_docs("ZZ-0002", "B1"), dict(BRAND, match_ignore="-"), cat, _hist(), _tags())
-    fail = [c["Detail"] for c in checks if c["Check"] == "Join key resolves to one live product"]
-    assert fail and "ZZ-0002 B1 and ZZ0002 B1" in fail[0]
-    assert all(c["Result"] == "FAIL" for c in checks if c["Check"] == "Join key resolves to one live product")
+def test_a_draft_with_two_live_codes_for_one_line_flags_it_naming_both(cat):
+    rows, _, checks, _ = build(_docs("ZZ-0002", "B1"), dict(BRAND, match_ignore="-"), cat, _hist(), _tags())
+    warn = [c["Detail"] for c in checks if c["Check"] == "Join key resolves to one live product"]
+    assert warn and "ZZ-0002 B1 and ZZ0002 B1" in warn[0]
+    assert all(c["Result"] == "WARN" for c in checks if c["Check"] == "Join key resolves to one live product")
+    assert [(r["Command"], r[CODE]) for r in rows] == [("FLAG", "ZZ-0002 B1")]
+    assert "ZZ-0002 B1 and ZZ0002 B1" in rows[0]["Flag"]
 
 
 @pytest.mark.parametrize("value", ["A-", "-0", "", 5])

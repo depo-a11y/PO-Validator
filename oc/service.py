@@ -573,10 +573,6 @@ def draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, 
     pre += rchecks
     if docs is None:
         return None, empty, pre
-    colours = brandm.unmapped_colours(brand_cfg, docs)
-    if colours:
-        return None, empty, pre + [_check("Every OC colour has a code in the brand config (colour_codes)", "FAIL",
-                                          str(brandm.ColourCodeError(colours)))]
     if cart_path and cart is None:
         try:
             from . import cart as cartm

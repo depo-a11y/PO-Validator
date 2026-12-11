@@ -126,17 +126,19 @@ def test_two_genders_ordered_on_one_code_go_one_to_each_listing(tmp_path, monkey
     ((("1", MEN_T, "2025-01-03 10:00:00 +1100"), ("2", WOMEN_T, "2025-01-20 10:00:00 +1100")), "same month"),
     ((("1", MEN_T, ""), ("2", WOMEN_T, "")), "no Created At"),
 ], ids=["created on two days", "both WOMEN", "three listings", "two days of one month", "no Created At"])
-def test_any_other_pair_still_stops_the_draft(tmp_path, monkeypatch, pairs, why):
+def test_any_other_pair_is_a_flag_row_for_a_person(tmp_path, monkeypatch, pairs, why):
     po, _, checks, _ = _draft(tmp_path, monkeypatch, _docs("WOMEN"), pairs=pairs)
-    fail = [c for c in checks if c["Check"] == "Join key resolves to one live product"]
-    assert po is None and fail and fail[0]["Result"] == "FAIL" and "AMBIGUOUS" in fail[0]["Detail"]
+    warn = [c for c in checks if c["Check"] == "Join key resolves to one live product"]
+    assert po is not None and warn and warn[0]["Result"] == "WARN" and "AMBIGUOUS" in warn[0]["Detail"]
+    assert {r["Command"] for r in _rows(tmp_path, po)[1]} == {"FLAG"}
     assert TWIN_CHECK not in _by(checks)
 
 
-def test_an_order_gender_neither_twin_has_stops_the_draft_and_says_so(tmp_path, monkeypatch):
+def test_an_order_gender_neither_twin_has_is_flagged_and_says_so(tmp_path, monkeypatch):
     po, _, checks, _ = _draft(tmp_path, monkeypatch, _docs("UNISEX"))
-    fail = [c for c in checks if c["Check"] == "Join key resolves to one live product"]
-    assert po is None and "a gender twin, and the order's gender UNISEX is neither" in fail[0]["Detail"]
+    warn = [c for c in checks if c["Check"] == "Join key resolves to one live product"]
+    assert po is not None and "a gender twin, and the order's gender UNISEX is neither" in warn[0]["Detail"]
+    assert all("UNISEX is neither" in str(r["Flag"]) for r in _rows(tmp_path, po)[1])
 
 
 def test_a_po_row_picks_its_twin_by_id_and_a_stranger_id_picks_neither(tmp_path):

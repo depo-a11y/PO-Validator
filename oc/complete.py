@@ -15,7 +15,7 @@ import openpyxl
 from openpyxl.utils import get_column_letter
 
 from . import cartorder
-from .draft import oc_lines, cart_checks, join_alt, money_matches, oc_value
+from .draft import oc_lines, cart_checks, join_alt, money_matches, oc_value, place_unmapped
 from .poxlsx import (FILLS, CODE, MADE_IN, COST_PRICE, TITLE_TAG, SEASON, NEW_SALE, PO_FORMULA, FORMULA_CHECK,
                      FormulaError, scan, value_at, _ref, _target, referrers, write_table, review_row, clean_text,
                      as_text)
@@ -58,13 +58,14 @@ def _run(po_path, docs, brand, catalog, history, tag_lookup, out, price_override
     cur = cost_currency(brand)
     lines = oc_lines(docs, brand)
     join_alt(lines, catalog, brand.get("match_ignore") or "")
+    place_unmapped(lines, brand, catalog)   # a colour with no code: the live product the draft joined it to, else ''
     if brand.get("match_ignore"):   # a code matched through match_ignore is the store's code on the PO's rows
         for l in lines:
             p = catalog.match(l["code"], brand["match_ignore"], order_gender(l, brand)[0])[0]
             if p is not None:
                 l["code"] = p["code"]
-    by_code = {l["code"]: l for l in lines}
-    R = Resolver(brand, catalog, history, tag_lookup, lines, cart)
+    by_code = {l["code"]: l for l in lines if l["code"]}   # a flagged line's blank code names no row
+    R = Resolver(brand, catalog, history, tag_lookup, [l for l in lines if l["code"]], cart)
     wb = openpyxl.load_workbook(po_path)
     ws = wb.worksheets[0]
     _, sheet = scan(ws)   # the same refusal as read_po's, before a cell is read

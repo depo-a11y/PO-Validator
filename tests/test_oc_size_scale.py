@@ -184,7 +184,7 @@ def test_a_first_season_brand_falls_back_to_the_size_system_test(tmp_path, monke
     cell = _size_cells(review)[size]
     assert (cell["Source"] == UNKNOWN_SIZE) == warned
     if warned:
-        assert "the brand has no live product and it is in no size system" in cell["Why"]
+        assert "no live product of the brand carries a size name, and it is in no size system" in cell["Why"]
 
 
 def test_a_scaled_size_keeps_its_printed_ean(tmp_path, monkeypatch):

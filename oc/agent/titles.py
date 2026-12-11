@@ -26,7 +26,7 @@ import re
 
 from . import common
 from .. import housestyle
-from ..brand import code_for
+from ..brand import code_or_none
 from ..finalize import raw_code_in_title
 from ..resolve import AI_DRAFT, COLOUR, GREEN, RANK, RED
 from ..util import code_match, norm_code, slug
@@ -254,7 +254,7 @@ def request(block, evs, brand):
 def oc_forms(R):
     """Every code an OC line goes by: its join_key code and its join_key_alt code (landing 3), whichever the draft
     joined it on, so the hold-out leaves an OC product out under either form."""
-    return [c for l in R.oc.values() for c in (code_for(R.b, l["style"], l["fabric"], l["colour"]), l.get("code_alt"))
+    return [c for l in R.oc.values() for c in (code_or_none(R.b, l["style"], l["fabric"], l["colour"]), l.get("code_alt"))
             if c]
 
 

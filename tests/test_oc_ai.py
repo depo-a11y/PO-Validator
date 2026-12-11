@@ -15,6 +15,7 @@ import openpyxl
 import pytest
 
 import test_oc_tool as base
+from oc import draft as draftm
 from oc import brand as brandm, complete, poxlsx, service
 from oc.adapters import ai, otb
 from oc.resolve import AI_OC, COLOUR
@@ -520,13 +521,14 @@ def test_a_refused_read_gives_no_workbook_and_still_says_what_it_cost(tmp_path, 
     assert row["Result"] == "WARN" and "refused" in row["Detail"] and "US$" in row["Detail"]
 
 
-def test_an_unmapped_colour_is_a_fail_naming_every_one(tmp_path, pdf, key):
-    po, _, checks = service.draft(pdf, _catalog(tmp_path), _cfg(colour_codes={"GREY": "GR"}),
-                                  ai_factory=FakeClient(message(RESPONSE)).factory)
-    assert po is None
-    (f,) = service.fails(checks)
-    assert f["Check"] == "Every OC colour has a code in the brand config (colour_codes)"
-    assert "Black" in f["Detail"] and "colour_codes" in f["Detail"] and "Grey" not in f["Detail"].split(":")[1]
+def test_an_unmapped_colour_flags_its_line_and_the_draft_still_comes_out(tmp_path, pdf, key):
+    po, review, checks = service.draft(pdf, _catalog(tmp_path), _cfg(colour_codes={"GREY": "GR"}),
+                                       ai_factory=FakeClient(message(RESPONSE)).factory)
+    assert po is not None and service.blocking(checks) == []
+    flag = next(c for c in checks if c["Check"] == draftm.FLAG_CHECK)
+    assert flag["Result"] == "WARN" and "colour 'Black' has no code" in flag["Detail"] and "'Grey'" not in flag["Detail"]
+    cmds = review[review["Column"] == "Command"]
+    assert set(cmds["Value"]) == {"FLAG", "NEW"}
 
 
 def test_reader_ai_forces_the_ai_reader_for_an_otb_brand(tmp_path, pdf, key, monkeypatch):

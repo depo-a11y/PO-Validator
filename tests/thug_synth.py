@@ -168,7 +168,7 @@ def portrait_pages(lines=PORTRAIT_LINES, number="TCFW99P0001", title="PROFORMA I
         pages = [p1]
     if extra_page:
         p3 = Page(595.2, 841.68)
-        p3.text(10.2, 50, "Terms of sale: test terms only")
+        p3.text(10.2, 50, extra_page if isinstance(extra_page, str) else "Terms of sale: test terms only")
         pages.append(p3)
     if cover:
         p0 = Page(595.2, 841.68)

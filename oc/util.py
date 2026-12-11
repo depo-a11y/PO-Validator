@@ -32,11 +32,11 @@ ONE_SIZE = {"OS", "OSFM", "O/S", "F"}   # printed one-size names; "F" only ever 
 
 def size_alias(s):
     """The form two printed names of one size share, for comparison only: OS, OSFM, O/S and F; 'IT 42' and '42';
-    'S - M' and 'S-M'. A size is never written in this form."""
+    '80cm' and '80' (a belt); 'S - M' and 'S-M'. A size is never written in this form."""
     t = re.sub(r"\s*-\s*", "-", norm_size(s))
     if t in ONE_SIZE:
         return "OS"
-    m = re.fullmatch(r"IT\s*(\d+(?:\.5)?)", t)
+    m = re.fullmatch(r"IT\s*(\d+(?:\.5)?)", t) or re.fullmatch(r"(\d+(?:\.5)?)\s*CM", t)
     return m.group(1) if m else t
 
 

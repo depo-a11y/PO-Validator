@@ -101,6 +101,17 @@ Under type_backed_only a same-style product in another fabric gives its Type and
 line's product class, and siblings that disagree on Type leave it blank. `code_prefix` (a regular expression) is a
 prefix a catalog code may carry that the order's does not (Stone Island's season, 'K2S15Z700005ZP005 ZC001'): siblings
 and the ARCHIVED-product WARN read catalog codes without it.
+
+Flagged rows (Colwyn, 2026-12-11: "if it is unsure, just get a human to write it, we just need a skeleton to go off"). A
+line the tool cannot place with certainty is drafted as a FLAG row: its quantity, cost and sizes filled, its code as
+printed or blank, the reason in the Flag column, amber, with a matching Review row. Finalize refuses every FLAG row
+until a person rewrites it as NEW or MERGE. `placeholder_codes` (default TBU, TBC, TBA) are style codes a supplier
+prints before a style has one: such a line is flagged with its code blank. `flag_lines` is a list of
+`{code: <code>, reason: <text>}` or `{doc: <document number>, reason: <text>}`: every line whose code (its join_key or
+join_key_alt code, or its printed style) or whose document is the one given is flagged with that reason. A line whose
+colour the join_key needs a code for and `colour_codes` lacks is joined by join_key_alt when that finds one live
+product (an amber MERGE), else, with `colour_codes_live: true`, by the one live product of the same style whose colour
+is the printed colour name (an amber MERGE); otherwise, or when two such products are live, it is flagged.
 """
 import copy
 import os
@@ -123,6 +134,7 @@ DEFAULTS = dict(
     colour_families={}, default_gender="MEN", country_names={},
     colour_vote_bar=0.6,
     title_style_number=False, colour_name_from_oc=False, type_newest_season=False, type_backed_only=False,
+    placeholder_codes=["TBU", "TBC", "TBA"], flag_lines=[], colour_codes_live=False,
 )
 
 REQUIRED = ["vendor", "adapter", "sku_prefix", "cost_multiplier",
@@ -365,6 +377,30 @@ def code_for(brand, style, fabric, colour, tpl=None, style_alt=None):
     return norm_code(ALT_TOKEN.sub(lambda m: str(vals[m.group(1)]), tpl))
 
 
+def code_or_none(brand, style, fabric, colour, tpl=None, style_alt=None):
+    """code_for, or None when the template needs a colour code colour_codes lacks (the line is then flagged)."""
+    try:
+        return code_for(brand, style, fabric, colour, tpl, style_alt)
+    except ColourCodeError:
+        return None
+
+
+def flag_reason(brand, line, codes):
+    """The reason the brand's flag_lines gives a line (its document, or one of `codes`/its printed style), else None."""
+    for f in (brand or {}).get("flag_lines") or []:
+        if "doc" in f and str(line.get("doc")) == f["doc"]:
+            return f["reason"]
+        if "code" in f and f["code"] in {norm_code(c) for c in list(codes) + [line.get("style")] if c}:
+            return f["reason"]
+    return None
+
+
+def is_placeholder(brand, style):
+    """True for a printed style code that is a supplier's placeholder (placeholder_codes: TBU, TBC, TBA)."""
+    return norm_code(style) in {norm_code(c) for c in (brand or {}).get("placeholder_codes",
+                                                                         DEFAULTS["placeholder_codes"]) or ()}
+
+
 def unmapped_colours(brand, docs):
     """OC colours the join_key needs a colour code for and colour_codes lacks, in OC order."""
     tpl = (brand or {}).get("join_key") or DEFAULT_JOIN_KEY
@@ -536,10 +572,36 @@ def _numbers(cfg, source):
     if spell is not None and (not isinstance(spell, Mapping) or not all(
             isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip() for k, v in spell.items())):
         raise BrandError(f"{source}: title_spelling maps a title word to its house spelling ('Ss: SS'), got {spell!r}")
-    for key in ("title_style_number", "colour_name_from_oc", "type_newest_season", "type_backed_only"):
+    _flags(cfg, source)
+    for key in ("title_style_number", "colour_name_from_oc", "type_newest_season", "type_backed_only",
+                "colour_codes_live"):
         if not isinstance(cfg.get(key), bool):
             raise BrandError(f"{source}: {key} is true or false, got {cfg.get(key)!r}")
     cfg.pop("price_round", None)   # retail is never fitted or rounded since 2026-11-12; an old config's key is unused
+
+
+def _flags(cfg, source):
+    """placeholder_codes (a list of style codes) and flag_lines (a list of {code or doc, reason}), checked at load."""
+    ph = cfg.get("placeholder_codes")
+    if not isinstance(ph, list) or not all(isinstance(c, str) and c.strip() for c in ph):
+        raise BrandError(f"{source}: placeholder_codes is a list of style codes a supplier prints before a style has "
+                         f"one (TBU, TBC, TBA), got {ph!r}")
+    cfg["placeholder_codes"] = [norm_code(c) for c in ph]
+    fl = cfg.get("flag_lines")
+    bad = (f"{source}: flag_lines is a list of lines for a person to write, each 'code: <code>' or 'doc: <document "
+           f"number>' with 'reason: <text>', got {fl!r}")
+    if not isinstance(fl, list):
+        raise BrandError(bad)
+    out = []
+    for f in fl:
+        if not isinstance(f, Mapping) or set(f) not in ({"code", "reason"}, {"doc", "reason"}):
+            raise BrandError(bad)
+        key = "code" if "code" in f else "doc"
+        if not isinstance(f["reason"], str) or not f["reason"].strip() or isinstance(f[key], bool) \
+                or not isinstance(f[key], (str, int)) or not str(f[key]).strip():
+            raise BrandError(bad)
+        out.append({key: norm_code(f[key]) if key == "code" else str(f[key]).strip(), "reason": f["reason"].strip()})
+    cfg["flag_lines"] = out
 
 
 def _text_templates(cfg, source):

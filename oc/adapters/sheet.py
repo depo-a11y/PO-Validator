@@ -21,7 +21,8 @@ which printed header holds what (`check_mapping` validates it when the config lo
         # optional: line_no, fabric, product_class, gender, collection, description, delivery, issuer, label,
         #           rrp, rrp_currency, ean, hs_code, origin, style_alt (join_key_alt's {style_alt}), composition
         #           (the description's Composition line), fabrication (the fabric in words, its fallback: a JOOR
-        #           export's Fabrication where Materials is blank)
+        #           export's Fabrication where Materials is blank), sizing (with size_columns: each row's size
+        #           names in order, "XS, S, M"; the k-th size column, whose header stacks several, takes the k-th)
       size_columns: [XS, S, M]      # layout 2, a size matrix: one column per size, headed by the size
       size_pairs:                   # layout 3: (size, qty[, size price]) column groups, as NuORDER exports
         - [Size 1, Qty 1, Size price 1]
@@ -102,6 +103,7 @@ COLUMN_KEYS = ("style", "colour_code", "colour_name", "fabric", "size", "qty", "
                "doc", "line_no", "product_class", "gender", "collection", "description", "delivery", "issuer",
                "label", "rrp", "rrp_currency", "ean", "hs_code", "origin", "style_alt", "qty_gross", "qty_cancelled")
 COLUMN_KEYS += ("composition", "fabrication")   # free text for the description's Composition line (oc/describe.py)
+COLUMN_KEYS += ("sizing",)   # a row's size names in order (Amiri's order sheet): the k-th size column is its k-th name
 SHEET_KEYS = ("columns", "size_columns", "size_pairs", "size_map", "currency", "rrp_currency", "decimal",
               "line_value_per", "sheet_name", "totals", "ean_prefixes", "platform", "select", "fields",
               "footer_labels", "zero_labels", "header_rows", "sections", "stack_headers", "price_from")
@@ -583,6 +585,13 @@ def ident(v):
 
 def text(v):
     return None if blank(v) or isinstance(v, Uncached) else " ".join(str(v).split())
+
+
+def _prints(head, name):
+    """True when a size header prints the size name, as its whole text or as a run of its words ("TALL XXL" in
+    "TALL XXL", "44" in "OS XS 44 40 28")."""
+    w, n = norm(head).split(), norm(name).split()
+    return bool(n) and any(w[i:i + len(n)] == n for i in range(len(w) - len(n) + 1))
 
 
 # ---- the reader ----------------------------------------------------------------
@@ -1209,10 +1218,28 @@ class Reader:
         return vals[0][1]   # taken once; gate_problems checks it against the line's qty x price
 
     def _matrix(self, r, row):
-        """(size, qty, size price | None) for each size cell of a matrix or pair row."""
+        """(size, qty, size price | None) for each size cell of a matrix or pair row. With a `sizing` column, a size
+        column whose header stacks several size names ("OS XS 44 40 28") takes the row's own name at its position in
+        that column ("XS, S, M"), which must be one of the names its header stacks."""
         out = []
-        for h in self.size_heads:
-            out.append((self.size(h), self.qty(r, row, header=h), None))
+        names = None
+        if "sizing" in self.cols:
+            names = [x.strip() for x in str(text(self.cell(row, "sizing")) or "").split(",") if x.strip()]
+        for k, h in enumerate(self.size_heads):
+            q = self.qty(r, row, header=h)
+            if names is None:
+                out.append((self.size(h), q, None))
+                continue
+            if k >= len(names):
+                if q:
+                    self.problems.append(f"{self.name} row {r + 1}: quantity {q} under size column {h!r}, past the "
+                                         f"{len(names)} size(s) its {self.head('sizing')!r} column names")
+                continue
+            if not _prints(h, names[k]):
+                self.problems.append(f"{self.name} row {r + 1}: {self.head('sizing')!r} names size {names[k]!r} "
+                                     f"for the column headed {h!r}, which does not print it")
+                continue
+            out.append((self.size(names[k]), q, None))
         for p in self.sheet.get("size_pairs") or []:
             s, q = self.size(self.cell(row, header=p[0])), self.qty(r, row, header=p[1])
             price = self.num(r, row, header=p[2]) if len(p) == 3 else None

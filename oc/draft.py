@@ -11,16 +11,16 @@ always the OC's; a cart wholesale that differs is reported, never used.
 """
 import collections
 
-from .brand import ColourCodeError, code_for, unmapped_colours
+from .brand import code_or_none, flag_reason, is_placeholder, norm_colour
 from .catalog import TWIN, vendor_key
 from . import cartorder, housestyle
 from . import describe
-from .poxlsx import PO_HEADER, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, review_row, col_letter
+from .poxlsx import PO_HEADER, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, FLAG_COL, review_row, col_letter
 from .resolve import Resolver, COLOUR, AMBER, GREEN, AI_OC, AI_NEW_SIZE, OFF_RUN, UNKNOWN_SIZE, NO_RRP, split_code, worse
 
 PRICE_CHECK = "Every NEW row has a retail price"
 from .util import norm_code, norm_size, sort_sizes, size_key, size_system, fmt_money, cost_currency, slug, store_sizes, \
-    size_clashes, one_name_per_size, size_alias
+    size_clashes, one_name_per_size, size_alias, title_colour
 from .brand import GENDERS, prefix_mark, season_order
 import re   # noqa: E402 (printed_season)
 
@@ -91,24 +91,91 @@ def _to_store_sizes(l, known, size_map, quorum=None):
 
 
 def oc_lines(docs, brand=None):
-    """One dict per OC line, keyed by `code`: the store's manufacture_code by the brand's join_key."""
-    missing = unmapped_colours(brand, docs)
-    if missing:
-        raise ColourCodeError(missing)
+    """One dict per OC line, keyed by `code`: the store's manufacture_code by the brand's join_key. A line the tool
+    must not place carries `flag` (the reason, for a FLAG row): a placeholder style (placeholder_codes, its code blank)
+    or a line the config's flag_lines names. A line whose colour colour_codes lacks carries `unmapped` (the colour) and
+    the code '' until place_unmapped joins it another way or flags it."""
     out = []
     for d in docs:
         for l in d["lines"]:
-            code = code_for(brand, l["style"], l["fabric"], l["colour"])
+            code = code_or_none(brand, l["style"], l["fabric"], l["colour"])
             alt = (brand or {}).get("join_key_alt")
-            code_alt = code_for(brand, l["style"], l["fabric"], l["colour"], alt, l.get("style_alt")) if alt else None
+            code_alt = code_or_none(brand, l["style"], l["fabric"], l["colour"], alt, l.get("style_alt")) if alt else None
             sizes = {}
             for s, q in l["sizes"].items():
                 sizes[norm_size(s)] = sizes.get(norm_size(s), 0) + q
-            out.append(dict(l, code=code, code_alt=code_alt, doc=d["doc"], collection=d["collection"],
-                            gender=l.get("gender") or d.get("gender"), sizes_norm=sizes,
-                            gender_from=_gender_from(l, d)))
+            row = dict(l, code=code or "", code_alt=code_alt, doc=d["doc"], collection=d["collection"],
+                       gender=l.get("gender") or d.get("gender"), sizes_norm=sizes, gender_from=_gender_from(l, d))
+            for _, field, _ in ID_COLS:   # a reader that prints one identifier per line (thugclub, admilano)
+                if row.get(field) is not None and not isinstance(row[field], dict):
+                    row[field] = {s: row[field] for s in l["sizes"]}
+            if is_placeholder(brand, l["style"]):
+                row.update(code="", flag=f"style printed as {norm_code(l['style'])}, a placeholder (placeholder_codes): "
+                                         "write the store's manufacture code")
+            elif flag_reason(brand, row, (code, code_alt)):
+                row["flag"] = flag_reason(brand, row, (code, code_alt))
+            elif code is None:
+                row["unmapped"] = str(l["colour"] or "")
+            out.append(row)
             _scale(out[-1], brand)
     return out
+
+
+JOINED_SRC = "catalog, joined without a colour code"   # a MERGE whose colour colour_codes lacks: amber, says how
+COLOUR[JOINED_SRC] = AMBER
+FLAG_SRC = "flagged for a person"   # a FLAG row's reason: amber; finalize refuses the row until it is rewritten
+COLOUR[FLAG_SRC] = AMBER
+FLAG_CHECK = "Flagged lines (a person writes each; finalize refuses them until then)"
+
+
+def _colour_pattern(brand, l):
+    """A regular expression matching the codes the line's join_key gives under any colour code."""
+    tpl = (brand or {}).get("join_key") or ""
+    sentinel = "\x00"
+    filled = norm_code(tpl.replace("{colour_code}", sentinel).replace("{style}", str(l["style"] or ""))
+                      .replace("{fabric}", str(l["fabric"] or "")).replace("{colour}", str(l["colour"] or "")))
+    return re.compile(r"\S+".join(re.escape(x) for x in filled.split(sentinel)))
+
+
+def live_colour(brand, catalog, l):
+    """The live codes of the line's style (its join_key under any colour code) whose products carry the line's colour
+    name, in their title ('... in Black') or as a colour option, ARCHIVED products left out."""
+    pat, name = _colour_pattern(brand, l), norm_colour(l.get("colour_name") or l.get("colour"))
+    hits = set()
+    for code, ps in catalog.by_code.items():
+        if not pat.fullmatch(code):
+            continue
+        for p in ps:
+            names = {norm_colour(v["colour"]) for v in p["variants"] if v["colour"]} | {norm_colour(title_colour(p["title"])[1])}
+            if p["status"].upper() != "ARCHIVED" and name in names:
+                hits.add(code)
+    return sorted(hits)
+
+
+def place_unmapped(lines, brand, catalog):
+    """A line whose colour has no code in colour_codes: joined by join_key_alt when that finds a live product, else by
+    the one live product of its style in its colour name (colour_codes_live), each an amber MERGE (l["joined"] says
+    how); else flagged with the reason."""
+    ign = brand.get("match_ignore") or ""
+    for l in lines:
+        if l.get("flag") or not l.get("unmapped"):
+            continue
+        said = f"colour {l['unmapped']!r} has no code in the brand config's colour_codes"
+        if l.get("code_alt"):
+            product, note, _ = catalog.match(l["code_alt"], ign)
+            if product is not None or note.startswith("AMBIGUOUS"):
+                l["code"], l["joined"] = l["code_alt"], f"{said}; joined by join_key_alt as {l['code_alt']}"
+                continue
+            said += f", and join_key_alt's {l['code_alt']} is not live"
+        if brand.get("colour_codes_live"):
+            hits = live_colour(brand, catalog, l)
+            if len(hits) == 1:
+                l["code"], l["joined"] = hits[0], (f"{said}; the one live product of style {l['style']} in "
+                                                   f"{l['unmapped']} is {hits[0]} (colour_codes_live)")
+                continue
+            said += (f"; live products of style {l['style']} in {l['unmapped']}: {', '.join(hits)}, more than one"
+                     if hits else f"; no live product of style {l['style']} is {l['unmapped']}")
+        l["flag"] = f"{said}: write the code (MERGE onto a live product, or NEW)"
 
 
 def _gender_from(l, d):
@@ -152,7 +219,7 @@ def join_alt(lines, catalog, ignore=""):
     out = []
     for l in lines:
         alt = l.get("code_alt")
-        if not alt or alt == l["code"]:
+        if not alt or alt == l["code"] or l.get("flag") or l.get("unmapped"):
             continue
         product, note, _ = catalog.match(l["code"], ignore)
         if product is not None or note.startswith("AMBIGUOUS"):
@@ -175,7 +242,7 @@ def merge_repeats(lines):
     out, merged = [], []
     for l in lines:
         g = groups[l["code"]]
-        if len(g) == 1 or len({(round(x["price"], 4), x.get("rrp"), x.get("gender")) for x in g}) > 1:
+        if l.get("flag") or any(x.get("flag") for x in g) or len(g) == 1 or len({(round(x["price"], 4), x.get("rrp"), x.get("gender")) for x in g}) > 1:
             out.append(l)
             continue
         if l is not g[0]:
@@ -219,9 +286,10 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
     AI prose to it."""
     lines = oc_lines(docs, brand)
     swapped = join_alt(lines, catalog, brand.get("match_ignore") or "")
+    place_unmapped(lines, brand, catalog)
     lines, merged = merge_repeats(lines)
-    dup = [c for c, n in collections.Counter(l["code"] for l in lines).items() if n > 1]
-    R = Resolver(brand, catalog, history, tag_lookup, lines, cart)
+    dup = [c for c, n in collections.Counter(l["code"] for l in lines if not l.get("flag")).items() if n > 1]
+    R = Resolver(brand, catalog, history, tag_lookup, [l for l in lines if not l.get("flag")], cart)
     rows, cells, checks = [], [], []
     cur = {}
 
@@ -233,11 +301,36 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             source, detail = cartorder.marked(l, key, detail)
         if cur.get("twin") and COLOUR[source] == GREEN:
             source, detail = TWIN_SRC, f"{detail}; {cur['twin']}"
+        if l is not None and l.get("joined") and COLOUR[source] == GREEN:
+            source, detail = JOINED_SRC, f"{detail}; {l['joined']}"
         row[key] = value
         cells.append((len(rows), key, value, source, detail))
 
-    pending, off_run, twins, unknown = [], [], [], []
+    pending, off_run, twins, unknown, flagged, flag_rows = [], [], [], [], [], set()
     brand_sizes = _brand_sizes(R, brand.get("vendor"))
+    has_live = _has_live(R, brand.get("vendor"))
+
+    def flag(l, reason):
+        """FLAG rows for a line the tool must not place: what is certain filled (sizes, quantities, cost), the code as
+        printed or blank, the reason in the Flag column; the whole row amber."""
+        _to_store_sizes(l, [], brand.get("size_map"))
+        flagged.append(f"{l['code'] or l['style']} ({_src(l)}): {reason}")
+        for size in sort_sizes(l["sizes_norm"]):
+            row = {}
+            cell(row, "Command", "FLAG", FLAG_SRC, f"{_src(l)}: {reason}")
+            cell(row, "Vendor", brand["vendor"], "rule", "brand config")
+            cell(row, "Option1 Name", brand["option1_name"], "rule", "house option order")
+            cell(row, "Option2 Name", brand["option2_name"], "rule", "house option order")
+            cell(row, "Option2 Value", size, *(("rule", l["size_notes"][size]) if size in l["size_notes"]
+                                               else ("OC", "ordered size")))
+            _money_cells(cell, row, R, brand, l["price"], l["sizes_norm"][size])
+            cell(row, CODE, l["code"] or None, "OC" if l["code"] else FLAG_SRC,
+                 _src(l) if l["code"] else f"{_src(l)}: left blank for a person to write")
+            cell(row, SEASON, brand["season"], "rule", PICKED)
+            cell(row, FLAG_COL, reason, FLAG_SRC, f"{_src(l)}: a person writes this line, then sets Command to NEW "
+                                                   "or MERGE and clears this cell")
+            flag_rows.add(len(rows))
+            rows.append(row)
     if merged:
         checks.append(dict(Check="One product per code: lines of one code at one price merged", Result="INFO",
                            Detail="; ".join(merged)))
@@ -246,13 +339,19 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
                            Detail="; ".join(swapped)))
     for l in lines:
         cur["line"], cur["twin"] = l, None
+        if l.get("flag"):
+            flag(l, l["flag"])
+            continue
         code, eur = l["code"], l["price"]
         gender, g_from = order_gender(l, brand)
         product, note, cands = catalog.match(code, brand.get("match_ignore") or "", gender)
         ambiguous = note.startswith("AMBIGUOUS")
         if ambiguous:
-            checks.append(dict(Check="Join key resolves to one live product", Result="FAIL",
-                               Detail=f"{code}: {note}"))
+            checks.append(dict(Check="Join key resolves to one live product", Result="WARN",
+                               Detail=f"{code}: {note}; drafted as a FLAG row for a person to pick"))
+            flag(l, f"{code} is more than one live product ({note[len('AMBIGUOUS: '):]}): pick one and MERGE onto "
+                    "its ID, or fix the store's codes")
+            continue
         elif note.startswith(TWIN):
             cur["twin"] = (f"unisex twin: {l['qty']} units on this {gender} listing (order's gender {gender}, "
                            f"{g_from}); {note[len(TWIN) + 2:]}: move units across by hand if they belong there")
@@ -301,7 +400,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
                     off_run.append(f"{code} {size} on {title} (live {runs})")
                 elif _unknown_size(size, brand_sizes):
                     cell(row, "Option2 Value", size, UNKNOWN_SIZE, f"ordered size the live product does not have, and "
-                         f"{_why_unknown(size, brand_sizes)}: map it (size_map, size_scale) or check it against the OC before "
+                         f"{_why_unknown(size, brand_sizes, has_live)}: map it (size_map, size_scale) or check it against the OC before "
                          "importing")
                     unknown.append(f"{code} {size} on {title} (live {', '.join(sort_sizes(live))})")
                 else:
@@ -385,7 +484,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             cell(row, "Option1 Value", fam, f_src, f_why)
             cell(row, "Option2 Name", brand["option2_name"], "rule", "house option order")
             if size in l["sizes_norm"] and _unknown_size(size, brand_sizes):
-                cell(row, "Option2 Value", size, UNKNOWN_SIZE, f"ordered size, and {_why_unknown(size, brand_sizes)}: map it "
+                cell(row, "Option2 Value", size, UNKNOWN_SIZE, f"ordered size, and {_why_unknown(size, brand_sizes, has_live)}: map it "
                      "(size_map, size_scale) or check it against the OC before importing")
                 unknown.append(f"{code} {size} on NEW {title}")
             else:
@@ -421,7 +520,8 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
 
     names = collections.defaultdict(set)
     for r in rows:
-        names[r.get(CODE)].add(r.get("Option2 Value"))
+        if r["Command"] != "FLAG":
+            names[r.get(CODE)].add(r.get("Option2 Value"))
     clash = [f"{c}: " + ", ".join(" and ".join(g) for g in size_clashes(ss)) for c, ss in names.items() if size_clashes(ss)]
     if clash:
         checks.append(dict(Check=SIZE_NAMES_CHECK, Result="WARN", Detail=(
@@ -441,6 +541,10 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             f"{len(twins)} line(s) of a style live as both a MEN and a WOMEN product: every unit went to the listing "
             "of the order's gender, none split. Move units to the other listing by hand where they belong: "
             + "; ".join(twins))))
+    if flagged:
+        checks.append(dict(Check=FLAG_CHECK, Result="WARN", Detail=(
+            f"{len(flagged)} line(s) drafted as FLAG rows (amber, the reason in the Flag column), with their sizes, "
+            "quantities and cost; write each and set its Command to NEW or MERGE: " + "; ".join(flagged))))
     checks = _draft_checks(docs, lines, rows, R, brand, catalog, tag_lookup, dup) + checks
     checks += run_checks(rows, R, brand, catalog)
     checks += printed_season_rows(docs, brand)
@@ -450,6 +554,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
               for i, k, v, s, w in cells]
     review += describe.review_rows(pending)   # after every PO cell's row: one per NEW product, its own place
     fills = {(i, k): COLOUR.get(s, "red") for i, k, v, s, w in cells}
+    fills.update({(i, k): AMBER for i in flag_rows for k in PO_HEADER if k})   # a FLAG row is amber end to end
     return rows, review, checks, fills
 
 
@@ -669,8 +774,18 @@ def _number_same_names(pending, R):
                           "product, brand title_style_number)"]
 
 
-def _why_unknown(size, names):
-    return "no live product of the brand carries it" if names else "the brand has no live product and it is in no size system"
+def _why_unknown(size, names, has_live=False):
+    if names:
+        return "no live product of the brand carries it"
+    if has_live:
+        return "no live product of the brand carries a size name, and it is in no size system"
+    return "the brand has no live product and it is in no size system"
+
+
+def _has_live(R, vendor):
+    """True when the brand has a live (not ARCHIVED) product, sized or not."""
+    return any(p["status"].upper() != "ARCHIVED" and vendor_key(p.get("vendor")) == vendor_key(vendor)
+               for p in R.cat.products.values())
 
 
 def _off_run(size, live):
@@ -787,7 +902,7 @@ def _draft_checks(docs, lines, rows, R, brand, catalog, tag_lookup, dup):
             oc_q[(l["code"], s)] += q
     po_q = collections.Counter()
     for r in rows:
-        po_q[(r[CODE], norm_size(r["Option2 Value"]))] += r["Order Qty"]
+        po_q[(r[CODE] or "", norm_size(r["Option2 Value"]))] += r["Order Qty"]   # a FLAG row's blank code is ""
     bad = [k for k in set(oc_q) | set(po_q) if oc_q[k] != po_q[k]]
     out.append(dict(Check="Qty per code+size equals the OC", Result="FAIL" if bad else "PASS",
                     Detail=f"{len(bad)} mismatches" + (f": {sorted(bad)[:5]}" if bad else "")))
@@ -823,7 +938,7 @@ def _draft_checks(docs, lines, rows, R, brand, catalog, tag_lookup, dup):
     if lowm:
         out.append(dict(Check=f"MERGE live price clears {brand['margin_floor']}x at this season's cost", Result="WARN",
                         Detail="; ".join(f"{t} A${p:g} / A${c:g} = {p / c:.2f}x" for _, t, p, c in lowm)))
-    skus = [r["Variant SKU"] for r in rows]
+    skus = [r["Variant SKU"] for r in rows if r["Command"] != "FLAG"]
     new_skus = [s for s in skus if s in R.used_skus]   # a live variant's SKU may carry this season's prefix too
     dupe = [s for s, n in collections.Counter(skus).items() if n > 1]
     out.append(dict(Check="SKUs unique in the sheet (new ones skip the catalog's; finalize checks them against the "

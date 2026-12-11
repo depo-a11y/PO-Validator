@@ -1324,7 +1324,8 @@ def test_join_key_alt_onto_two_live_products_fails_and_a_bad_alt_template_fails_
     cat = alt_catalog(tmp_path, [("904", "Tee One in Black", "QQ-AB300 C03"), ("905", "Tee Two in Black", "QQ-AB300 C03")])
     _, _, checks = service.draft(str(path), cat, alt_cfg())
     fails = [c for c in checks if c["Check"] == "Join key resolves to one live product"]
-    assert len(fails) == 1 and fails[0]["Result"] == "FAIL" and fails[0]["Detail"].startswith("QQ-AB300 C03: AMBIGUOUS")
+    assert len(fails) == 1 and fails[0]["Result"] == "WARN" and fails[0]["Detail"].startswith("QQ-AB300 C03: AMBIGUOUS")
+    assert not service.blocking(checks)
     for bad in ("{style_alt} {colour", "{style} {colour}", "{model} {colour}"):
         with pytest.raises(brandm.BrandError, match="join_key_alt is a second join template"):
             alt_cfg(join_key_alt=bad)
