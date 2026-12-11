@@ -110,8 +110,8 @@ def test_complete_and_reconcile_read_the_scaled_names(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("brand_kw, sizes, style, why", [
-    (dict(scale=None), {"36": 1, "37⅓": 2}, "ZZ0900", "is in no size system"),
-    (dict(), {"T.40": 1}, "ZZ0303", "is in no size system"),
+    (dict(scale=None), {"36": 1, "37⅓": 2}, "ZZ0900", "no live product of the brand carries it"),
+    (dict(), {"T.40": 1}, "ZZ0303", "no live product of the brand carries it"),
     (dict(), {"35.5": 1}, "ZZ0900", "no live product of the brand carries it"),
 ], ids=["thirds with no size_scale (NEW)", "prefixed name on a live product (MERGE)", "a number the brand never sold"])
 def test_a_size_the_store_does_not_use_is_amber_and_named(tmp_path, monkeypatch, brand_kw, sizes, style, why):
@@ -128,7 +128,8 @@ def test_a_size_the_store_does_not_use_is_amber_and_named(tmp_path, monkeypatch,
 def test_a_new_size_the_brand_uses_elsewhere_passes(tmp_path, monkeypatch):
     rows, review, c, _ = _draft(tmp_path, monkeypatch, _docs({"40": 1}, style="ZZ0303", pclass="COAT"), _brand())
     assert ("40", 1) in _sizes(rows) and UNKNOWN_SIZE_CHECK not in c
-    assert _size_cells(review)["40"]["Source"] != UNKNOWN_SIZE
+    cell = _size_cells(review)["40"]
+    assert (cell["Source"], cell["Colour"]) == ("OC", "green")
 
 
 @pytest.mark.parametrize("bad", [
@@ -156,16 +157,34 @@ def test_a_config_file_size_scale_reaches_the_draft_normalised():
     assert brandm.from_text(text, "x.yaml", "x")["size_scale"] == {"when": ["⅓"], "maps": {"WOMEN": {"5": "5", "37⅓": "6"}}}
 
 
-def test_a_name_in_no_size_system_is_flagged_even_where_a_live_product_already_carries_it(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["T.42", "39/40", "SM"])
+def test_a_name_in_no_size_system_the_brand_already_carries_passes(tmp_path, monkeypatch, name):
+    """The store uses SM/ML, 39/40, C1, 25H, ONE on 315 live variants: such a name alone is no sign of trouble."""
     global LIVE
     keep = LIVE
-    LIVE = LIVE + (("5", "Pant in Black", "WOMEN CLOTHING PANTS", "ZZ0304 B1", ["T.42"]),)
+    LIVE = LIVE + (("5", "Pant in Black", "WOMEN CLOTHING PANTS", "ZZ0304 B1", [name]),)
     try:
-        _, review, c, _ = _draft(tmp_path, monkeypatch, _docs({"T.42": 1}, pclass="PANTS"), _brand())
+        _, review, c, _ = _draft(tmp_path, monkeypatch, _docs({name: 1}, pclass="PANTS"), _brand())
     finally:
         LIVE = keep
-    assert "ZZ0900 B1 T.42 on NEW" in c[UNKNOWN_SIZE_CHECK]["Detail"]
-    assert _size_cells(review)["T.42"]["Source"] == UNKNOWN_SIZE
+    assert UNKNOWN_SIZE_CHECK not in c
+    assert (_size_cells(review)[name]["Source"], _size_cells(review)[name]["Colour"]) == ("OC", "green")
+
+
+@pytest.mark.parametrize("size, warned", [("T.36", True), ("37⅓", True), ("38", False), ("M", False)])
+def test_a_first_season_brand_falls_back_to_the_size_system_test(tmp_path, monkeypatch, size, warned):
+    global LIVE
+    keep = LIVE
+    LIVE = (("9", "Placeholder", "WOMEN CLOTHING COATS", "ZZ0999 B1", [""]),)   # live, but no size name yet
+    try:
+        rows, review, c, _ = _draft(tmp_path, monkeypatch, _docs({size: 1}), _brand(scale=None))
+    finally:
+        LIVE = keep
+    assert (UNKNOWN_SIZE_CHECK in c) == warned
+    cell = _size_cells(review)[size]
+    assert (cell["Source"] == UNKNOWN_SIZE) == warned
+    if warned:
+        assert "the brand has no live product and it is in no size system" in cell["Why"]
 
 
 def test_a_scaled_size_keeps_its_printed_ean(tmp_path, monkeypatch):

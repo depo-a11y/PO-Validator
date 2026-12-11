@@ -60,9 +60,12 @@ UNKNOWN_SIZE_CHECK = "Every ordered size is a size name the brand uses"
 
 
 def _unknown_size(size, names):
-    """True for a size in no size system (T.36, 37⅓; IT 42 is a number), or one no live product of the brand carries
-    under any name of that size (size_alias) when it has any."""
-    return size_system(size_alias(size)) is None or bool(names) and size_alias(size) not in {size_alias(n) for n in names}
+    """True for a size no live product of the brand carries under any name of that size (size_alias): the store
+    already uses SM, 39/40, C1, 25H and ONE, so a name outside every size system is no sign of trouble on its own.
+    A brand with no live product (its first season) falls back to that test: T.36 and 37⅓ are in no size system."""
+    if names:
+        return size_alias(size) not in {size_alias(n) for n in names}
+    return size_system(size_alias(size)) is None
 
 
 def _to_store_sizes(l, known, size_map, quorum=None):
@@ -103,10 +106,21 @@ def oc_lines(docs, brand=None):
                 sizes[norm_size(s)] = sizes.get(norm_size(s), 0) + q
             out.append(dict(l, code=code, code_alt=code_alt, doc=d["doc"], collection=d["collection"],
                             gender=l.get("gender") or d.get("gender"), sizes_norm=sizes,
-                            gender_from=f"{d['doc']} line {l['line_no']}" if l.get("gender") else
-                            f"the document {d['doc']}" if d.get("gender") else None))
+                            gender_from=_gender_from(l, d)))
             _scale(out[-1], brand)
     return out
+
+
+def _gender_from(l, d):
+    """Where a line's gender was printed: the line or its document, with the reader's own source for it when it
+    recorded one (a JOOR collection name or ship-to/bill-to account)."""
+    if l.get("gender"):
+        where, src = f"{d['doc']} line {l['line_no']}", l.get("gender_from")
+    elif d.get("gender"):
+        where, src = f"the document {d['doc']}", d.get("gender_from")
+    else:
+        return None
+    return f"{where} ({src})" if src else where
 
 
 def _scale(l, brand):
@@ -287,7 +301,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
                     off_run.append(f"{code} {size} on {title} (live {runs})")
                 elif _unknown_size(size, brand_sizes):
                     cell(row, "Option2 Value", size, UNKNOWN_SIZE, f"ordered size the live product does not have, and "
-                         f"{_why_unknown(size)}: map it (size_map, size_scale) or check it against the OC before "
+                         f"{_why_unknown(size, brand_sizes)}: map it (size_map, size_scale) or check it against the OC before "
                          "importing")
                     unknown.append(f"{code} {size} on {title} (live {', '.join(sort_sizes(live))})")
                 else:
@@ -371,7 +385,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             cell(row, "Option1 Value", fam, f_src, f_why)
             cell(row, "Option2 Name", brand["option2_name"], "rule", "house option order")
             if size in l["sizes_norm"] and _unknown_size(size, brand_sizes):
-                cell(row, "Option2 Value", size, UNKNOWN_SIZE, f"ordered size, and {_why_unknown(size)}: map it "
+                cell(row, "Option2 Value", size, UNKNOWN_SIZE, f"ordered size, and {_why_unknown(size, brand_sizes)}: map it "
                      "(size_map, size_scale) or check it against the OC before importing")
                 unknown.append(f"{code} {size} on NEW {title}")
             else:
@@ -655,8 +669,8 @@ def _number_same_names(pending, R):
                           "product, brand title_style_number)"]
 
 
-def _why_unknown(size):
-    return "is in no size system" if size_system(size_alias(size)) is None else "no live product of the brand carries it"
+def _why_unknown(size, names):
+    return "no live product of the brand carries it" if names else "the brand has no live product and it is in no size system"
 
 
 def _off_run(size, live):

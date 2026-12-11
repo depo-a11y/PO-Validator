@@ -123,7 +123,9 @@ def test_two_genders_ordered_on_one_code_go_one_to_each_listing(tmp_path, monkey
     ((("1", MEN_T, "2025-01-01 10:00:00 +1100"), ("2", WOMEN_T, "2025-03-01 10:00:00 +1100")), "created apart"),
     ((("1", WOMEN_T, "2025-01-01 10:00:00 +1100"), ("2", WOMEN_T, "2025-01-01 10:00:00 +1100")), "one gender"),
     (SAME_DAY + (("3", WOMEN_T, "2025-01-01 10:00:00 +1100"),), "three listings"),
-], ids=["created on two days", "both WOMEN", "three listings"])
+    ((("1", MEN_T, "2025-01-03 10:00:00 +1100"), ("2", WOMEN_T, "2025-01-20 10:00:00 +1100")), "same month"),
+    ((("1", MEN_T, ""), ("2", WOMEN_T, "")), "no Created At"),
+], ids=["created on two days", "both WOMEN", "three listings", "two days of one month", "no Created At"])
 def test_any_other_pair_still_stops_the_draft(tmp_path, monkeypatch, pairs, why):
     po, _, checks, _ = _draft(tmp_path, monkeypatch, _docs("WOMEN"), pairs=pairs)
     fail = [c for c in checks if c["Check"] == "Join key resolves to one live product"]
@@ -143,3 +145,17 @@ def test_a_po_row_picks_its_twin_by_id_and_a_stranger_id_picks_neither(tmp_path)
     assert cat.match(CODE_T, pid=catm.row_id(2.0))[0]["id"] == "2"
     assert cat.match(CODE_T, pid="9")[0] is None and cat.match(CODE_T)[0] is None
     assert catm.row_id(None) == "" and catm.row_id("8123.0") == "8123" and catm.row_id(" 8123 ") == "8123"
+
+
+@pytest.mark.parametrize("on_line, said", [(True, "printed on D1 line 1 (collection)"),
+                                           (False, "printed on the document D1 (ship-to/bill-to account)")],
+                         ids=["line's collection", "document's account"])
+def test_the_twin_note_keeps_where_the_reader_found_the_gender(tmp_path, monkeypatch, on_line, said):
+    docs = _docs("WOMEN" if on_line else None, None if on_line else "WOMEN")
+    if on_line:
+        docs[0]["lines"][0]["gender_from"] = "collection"
+    else:
+        docs[0]["gender_from"] = "ship-to/bill-to account"
+    _, review, checks, _ = _draft(tmp_path, monkeypatch, docs)
+    assert said in _by(checks)[TWIN_CHECK]["Detail"]
+    assert all(said in x["Why"] for x in review if x["Column"] == "ID")
