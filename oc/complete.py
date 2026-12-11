@@ -24,6 +24,8 @@ from .draft import PRICE_CHECK
 from .resolve import Resolver, COLOUR, AI_OC, NO_RRP
 from .brand import hold_row
 from .draft import sku_gender
+from .draft import order_gender
+from .catalog import row_id
 from .util import blank, norm_code, norm_size, fmt_money, cost_currency, money, slug, size_match
 
 
@@ -58,7 +60,7 @@ def _run(po_path, docs, brand, catalog, history, tag_lookup, out, price_override
     join_alt(lines, catalog, brand.get("match_ignore") or "")
     if brand.get("match_ignore"):   # a code matched through match_ignore is the store's code on the PO's rows
         for l in lines:
-            p = catalog.match(l["code"], brand["match_ignore"])[0]
+            p = catalog.match(l["code"], brand["match_ignore"], order_gender(l, brand)[0])[0]
             if p is not None:
                 l["code"] = p["code"]
     by_code = {l["code"]: l for l in lines}
@@ -158,7 +160,8 @@ def _run(po_path, docs, brand, catalog, history, tag_lookup, out, price_override
         if not (blank(cur) or str(cur).strip() == brand["unknown"]):
             continue
         code = norm_code(get(r, CODE))
-        product = catalog.match(code)[0] if str(get(r, "Command")).strip().upper() == "MERGE" else None
+        product = catalog.match(code, pid=row_id(get(r, "ID")))[0] \
+            if str(get(r, "Command")).strip().upper() == "MERGE" else None
         v, s, why = R.made_in(code, product)
         if s in ("catalog", "cart"):
             put(r, MADE_IN, v, s, why)
@@ -248,7 +251,7 @@ def _checks(ws, col, data_rows, get, lines, R, brand, catalog, tag_lookup, revie
     merge_skus = [x for x in rows if str(x["Command"]).strip().upper() == "MERGE" and str(x["Variant SKU"]).strip() not in filled]
     stale = []
     for x in merge_skus:
-        p = catalog.match(x[CODE])[0]
+        p = catalog.match(x[CODE], pid=row_id(x.get("ID")))[0]
         live = {v["size"]: v["sku"] for v in p["variants"]} if p else {}
         if live.get(norm_size(x["Option2 Value"])) != str(x["Variant SKU"]).strip():
             stale.append((x["_row"], x["Variant SKU"], live.get(norm_size(x["Option2 Value"]))))
@@ -305,7 +308,7 @@ def _checks(ws, col, data_rows, get, lines, R, brand, catalog, tag_lookup, revie
     for x in rows:
         if str(x["Command"]).strip().upper() != "MERGE":
             continue
-        p = catalog.match(x[CODE])[0]
+        p = catalog.match(x[CODE], pid=row_id(x.get("ID")))[0]
         if p is None:
             continue
         if p["title"] != x["Title"]:

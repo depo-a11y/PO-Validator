@@ -12,11 +12,11 @@ always the OC's; a cart wholesale that differs is reported, never used.
 import collections
 
 from .brand import ColourCodeError, code_for, unmapped_colours
-from .catalog import vendor_key
+from .catalog import TWIN, vendor_key
 from . import cartorder, housestyle
 from . import describe
 from .poxlsx import PO_HEADER, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, review_row, col_letter
-from .resolve import Resolver, COLOUR, AI_OC, AI_NEW_SIZE, OFF_RUN, NO_RRP, split_code, worse
+from .resolve import Resolver, COLOUR, AMBER, GREEN, AI_OC, AI_NEW_SIZE, OFF_RUN, NO_RRP, split_code, worse
 
 PRICE_CHECK = "Every NEW row has a retail price"
 from .util import norm_code, norm_size, sort_sizes, size_key, size_system, fmt_money, cost_currency, slug, store_sizes, \
@@ -83,7 +83,9 @@ def oc_lines(docs, brand=None):
             for s, q in l["sizes"].items():
                 sizes[norm_size(s)] = sizes.get(norm_size(s), 0) + q
             out.append(dict(l, code=code, code_alt=code_alt, doc=d["doc"], collection=d["collection"],
-                            gender=l.get("gender") or d.get("gender"), sizes_norm=sizes))
+                            gender=l.get("gender") or d.get("gender"), sizes_norm=sizes,
+                            gender_from=f"{d['doc']} line {l['line_no']}" if l.get("gender") else
+                            f"the document {d['doc']}" if d.get("gender") else None))
     return out
 
 
@@ -132,6 +134,19 @@ def merge_repeats(lines):
     return out, merged
 
 
+def order_gender(l, brand):
+    """(gender, where it came from) for a line's units: the line's own, then its document's, then the brand config's
+    default_gender (the order's gender a unisex twin's units go to)."""
+    if l.get("gender"):
+        return l["gender"], f"printed on {l.get('gender_from') or 'the order'}"
+    return brand["default_gender"], "the brand config's default_gender (the order prints none)"
+
+
+TWIN_CHECK = "Unisex twins: units on the listing of the order's gender"
+TWIN_SRC = "catalog, gender twin"   # a MERGE row on one of a unisex style's MEN/WOMEN listings: amber, naming the other
+COLOUR[TWIN_SRC] = AMBER
+
+
 def _src(l):
     return " + ".join(l.get("sources") or [f"{l['doc']} line {l['line_no']}"])
 
@@ -160,10 +175,12 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             source, detail = AI_OC, f"read by AI from {l['doc']} line {l['line_no']}; {detail}"
         elif cartorder.is_cart_line(l, source, key):
             source, detail = cartorder.marked(l, key, detail)
+        if cur.get("twin") and COLOUR[source] == GREEN:
+            source, detail = TWIN_SRC, f"{detail}; {cur['twin']}"
         row[key] = value
         cells.append((len(rows), key, value, source, detail))
 
-    pending, off_run = [], []
+    pending, off_run, twins = [], [], []
     if merged:
         checks.append(dict(Check="One product per code: lines of one code at one price merged", Result="INFO",
                            Detail="; ".join(merged)))
@@ -171,13 +188,19 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
         checks.append(dict(Check="Joined by join_key_alt (join_key finds no live product)", Result="INFO",
                            Detail="; ".join(swapped)))
     for l in lines:
-        cur["line"] = l
+        cur["line"], cur["twin"] = l, None
         code, eur = l["code"], l["price"]
-        product, note, cands = catalog.match(code, brand.get("match_ignore") or "")
+        gender, g_from = order_gender(l, brand)
+        product, note, cands = catalog.match(code, brand.get("match_ignore") or "", gender)
         ambiguous = note.startswith("AMBIGUOUS")
         if ambiguous:
             checks.append(dict(Check="Join key resolves to one live product", Result="FAIL",
                                Detail=f"{code}: {note}"))
+        elif note.startswith(TWIN):
+            cur["twin"] = (f"unisex twin: {l['qty']} units on this {gender} listing (order's gender {gender}, "
+                           f"{g_from}); {note[len(TWIN) + 2:]}: move units across by hand if they belong there")
+            twins.append(f"{code}: {l['qty']} units on {product['id']} {product['type']}, {gender} from {g_from}; "
+                         f"{note[len(TWIN) + 2:]}")
         elif note:
             checks.append(dict(Check="ARCHIVED twin dropped", Result="INFO", Detail=f"{code}: {note}"))
 
@@ -341,6 +364,11 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
     if off_run:
         checks.append(dict(Check="New sizes on live products stay in their size run", Result="WARN",
                            Detail="; ".join(off_run)))
+    if twins:
+        checks.append(dict(Check=TWIN_CHECK, Result="WARN", Detail=(
+            f"{len(twins)} line(s) of a style live as both a MEN and a WOMEN product: every unit went to the listing "
+            "of the order's gender, none split. Move units to the other listing by hand where they belong: "
+            + "; ".join(twins))))
     checks = _draft_checks(docs, lines, rows, R, brand, catalog, tag_lookup, dup) + checks
     checks += run_checks(rows, R, brand, catalog)
     checks += printed_season_rows(docs, brand)
@@ -736,7 +764,8 @@ def _draft_checks(docs, lines, rows, R, brand, catalog, tag_lookup, dup):
     out.append(dict(Check="One manufacture code per NEW title (Matrixify groups NEW rows by Title)",
                     Result="FAIL" if multi else "PASS", Detail=str(multi) if multi else f"{len(by_title)} titles"))
     sale = sorted({f"{p['title']} (A${v['price']:g} vs compare-at A${v['compare_at']:g})"
-                   for l in lines for p in [catalog.match(l["code"], brand.get("match_ignore") or "")[0]] if p is not None
+                   for l in lines for p in [catalog.match(l["code"], brand.get("match_ignore") or "",
+                                                          order_gender(l, brand)[0])[0]] if p is not None
                    for v in p["variants"] if (v["compare_at"] or 0) > (v["price"] or 0)})
     if sale:
         out.append(dict(Check="Carryover products currently marked down", Result="WARN",

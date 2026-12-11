@@ -100,11 +100,15 @@ class Catalog:
         return offered_seasons(self.seasons)
 
     # ---- matching -----------------------------------------------------------
-    def match(self, code, ignore=""):
+    def match(self, code, ignore="", gender=None, pid=None):
         """Live product for a join key. Returns (product | None, note, candidates).
 
         ARCHIVED twins are dropped. Two or more non-archived products on one key
-        is a hard failure: the caller must not pick one.
+        is a hard failure: the caller must not pick one, with one exception. A
+        unisex style live once as a MEN and once as a WOMEN product (gender_twins)
+        gives the listing of `gender` (the order's), or the one whose ID is `pid`
+        (a PO row's), with a note starting TWIN that names the other listing
+        (Colwyn, 2026-11-13: the units go to the order's gender; never split).
 
         `ignore` is a brand's match_ignore (e.g. "-_ "): those characters are left out of both codes, so
         "ZZ-0001 A1" matches a live "ZZ0001 A1" (codes compare upper-cased). The caller writes the live
@@ -122,7 +126,14 @@ class Catalog:
             note = "" if len(cands) == 1 else f"dropped {len(cands) - 1} ARCHIVED twin(s)"
             return live[0], note, cands
         if len(live) > 1:
-            return None, "AMBIGUOUS: " + ", ".join(f"{p['id']} {p['status']} {p['title']}" for p in live), cands
+            twins = gender_twins(live)
+            pick = None if twins is None else next((p for p in live if p["id"] == str(pid or "").strip()), None) \
+                if pid else twins.get(gender)
+            if pick is not None:
+                other = next(p for p in live if p is not pick)
+                return pick, f"{TWIN}: also live as {other['id']} {other['type']} ({other['title']})", cands
+            return None, "AMBIGUOUS: " + ", ".join(f"{p['id']} {p['status']} {p['title']}" for p in live) + (
+                f"; a gender twin, and the order's gender {gender} is neither" if twins else ""), cands
         if cands:
             return None, "only ARCHIVED products carry this code", cands
         return None, "", cands
@@ -159,6 +170,26 @@ class Catalog:
             if m:
                 best = max(best, int(m.group(1)))
         return best
+
+
+TWIN = "TWIN"
+
+
+def row_id(value):
+    """A PO row's ID cell as the catalog keys products ('8123.0' read back from a sheet is '8123'); '' for none."""
+    s = str(value if value is not None else "").strip()
+    return s[:-2] if s.endswith(".0") and s[:-2].isdigit() else s
+
+
+def gender_twins(live):
+    """{"MEN": product, "WOMEN": product} when `live` is one unisex style listed once per gender: two products whose
+    Types start MEN and WOMEN, created on the same day (a department twin is one intake split in two; a re-buy
+    created in another season is not one). Else None."""
+    if len(live) != 2:
+        return None
+    by = {(p["type"].split(" ", 1)[0] or "").upper(): p for p in live}
+    days = {p["created_key"] // 10 ** 6 for p in live}
+    return by if set(by) == {"MEN", "WOMEN"} and len(days) == 1 and 0 not in days else None
 
 
 def _size_and_colour(names, values):

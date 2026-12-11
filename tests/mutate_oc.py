@@ -2248,8 +2248,8 @@ MUTANTS += [
      '    return "".join(ch for ch in str(code).strip() if ch not in (ignore or ""))', "match_ignore: case-sensitive"),
     ("oc/draft.py", '                cell(row, CODE, product["code"], "OC" if product["code"] == code else "catalog",',
      '                cell(row, CODE, code, "OC" if product["code"] == code else "catalog",', "draft: a MERGE row carries the OC's code, not the live one"),
-    ("oc/draft.py", '        product, note, cands = catalog.match(code, brand.get("match_ignore") or "")',
-     "        product, note, cands = catalog.match(code)", "draft: the brand's match_ignore not passed"),
+    ("oc/draft.py", '        product, note, cands = catalog.match(code, brand.get("match_ignore") or "", gender)',
+     "        product, note, cands = catalog.match(code, gender=gender)", "draft: the brand's match_ignore not passed"),
     ("oc/brand.py", "    if ign is not None and (not isinstance(ign, str) or not ign or any(ch.isalnum() for ch in ign)):",
      "    if ign is not None and (not isinstance(ign, str) or not ign):", "match_ignore: letters and digits accepted"),
     ("oc/service.py", "        if prefixes and off:", "        if False:", "oc_style_prefix: never checked"),
@@ -2837,6 +2837,31 @@ MUTANTS += [   # finalize reads the PO from its Sheet1 tab by name (plan T1.0)
 """, "", "Sheet1: a missing tab crashes finalize"),
     ("oc/cartorder.py", "        po = wb[PO_SHEET] if PO_SHEET in wb.sheetnames else wb.worksheets[0]",
      "        po = wb.worksheets[0]", "Sheet1: the cart header is looked for on the first tab"),
+]
+
+
+MUTANTS += [   # unisex twins: units on the listing of the order's gender (Colwyn 2026-11-13)
+    ("oc/catalog.py", '    return by if set(by) == {"MEN", "WOMEN"} and len(days) == 1 and 0 not in days else None',
+     "    return None", "twins: a MEN/WOMEN pair never routed"),
+    ("oc/catalog.py", '    return by if set(by) == {"MEN", "WOMEN"} and len(days) == 1 and 0 not in days else None',
+     '    return by if set(by) == {"MEN", "WOMEN"} else None', "twins: products created apart taken for twins"),
+    ("oc/catalog.py", "    if len(live) != 2:\n        return None\n    by =", "    by =",
+     "twins: a third live listing ignored"),
+    ("oc/catalog.py", "                if pid else twins.get(gender)", "                if False else twins.get(gender)",
+     "twins: a PO row's ID not used to pick its listing"),
+    ("oc/draft.py", '    if l.get("gender"):\n        return l["gender"], f"printed on',
+     '    if False:\n        return l["gender"], f"printed on', "twins: the order's printed gender ignored"),
+    ("oc/draft.py", '                            gender=l.get("gender") or d.get("gender"), sizes_norm=sizes,',
+     '                            gender=d.get("gender") or l.get("gender"), sizes_norm=sizes,',
+     "twins: the document's gender beats the line's"),
+    ("oc/draft.py", '        if cur.get("twin") and COLOUR[source] == GREEN:', "        if False:",
+     "twins: the routed row left green"),
+    ("oc/draft.py", "    if twins:\n        checks.append(dict(Check=TWIN_CHECK", "    if False:\n        checks.append(dict(Check=TWIN_CHECK",
+     "twins: no WARN in Checks"),
+    ("oc/finalize.py", '        p, note, _ = catalog.match(code, pid=row_id(r.get("ID")))',
+     "        p, note, _ = catalog.match(code)", "twins: finalize refuses a twin's MERGE row"),
+    ("oc/complete.py", '    for x in merge_skus:\n        p = catalog.match(x[CODE], pid=row_id(x.get("ID")))[0]',
+     "    for x in merge_skus:\n        p = catalog.match(x[CODE])[0]", "twins: complete calls a twin's live SKU stale"),
 ]
 
 

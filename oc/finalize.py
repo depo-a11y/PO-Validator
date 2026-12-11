@@ -59,6 +59,7 @@ from openpyxl.utils import get_column_letter
 from .poxlsx import (read_po, FormulaError, FORMULA_CHECK, SheetError, SHEET_CHECK, PO_SHEET, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, AUD_FMT, money_format,
                      write_table, write_frame, append_text)
 from .draft import PRICE_CHECK
+from .catalog import row_id
 from .brand import hold_row
 from . import descimport
 from . import vendors as vendorsm
@@ -377,7 +378,7 @@ def _pu_merge(merge, brand, catalog, core, out_prefix):
         po = _r2(r.get("Variant Cost"))
         if cost is None or po is None or abs(po - cost) > 0.005:
             po_off.append(f"row {r['_row']} {code} size {size}: PO A${po} vs {cost_currency(brand)} {eur} x {mult} = A${cost}")
-        p, note, _ = catalog.match(code)
+        p, note, _ = catalog.match(code, pid=row_id(r.get("ID")))
         if p is None:
             problems.append(f"row {r['_row']} {code}: {note or 'no live product'}")
             continue
@@ -549,7 +550,7 @@ def _cost_overwrite_check(merge, mult, catalog, products, rows, new_sizes):
     """Recomputed from the PO rows and the built sheets, not from the cost the builder chose."""
     want = collections.defaultdict(set)
     for r in merge:
-        p, _, _ = catalog.match(norm_code(r[CODE]))
+        p, _, _ = catalog.match(norm_code(r[CODE]), pid=row_id(r.get("ID")))
         eur = money(r.get("Wholesale Price"))
         if p is not None:
             want[p["id"]].add(None if eur is None else round(eur * mult, 2))
