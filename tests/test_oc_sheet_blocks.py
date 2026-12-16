@@ -303,3 +303,9 @@ def test_part_counts_from_the_end_when_negative(tmp_path):
     assert problems == [] and [l["fabric"] for l in lines(docs)] == ["BLACK", "BLACK"], problems
     with pytest.raises(brandm.BrandError, match="columns: fabric is a header text"):
         cfg(columns=dict(PRINT["columns"], fabric={"header": "Model", "split": " ", "part": 0}))
+
+
+def test_a_quantity_printed_as_text_still_makes_a_quantity_row(tmp_path):
+    cells = print_cells({"X7": "3", "AB7": "300", "X13": "4", "AB13": "280"})
+    docs, problems = parse(write_print(tmp_path / "p.xlsx", cells), cfg())
+    assert problems == [] and [l["qty"] for l in lines(docs)] == [3, 4], problems
