@@ -262,3 +262,26 @@ def test_a_draft_from_the_second_layout_goes_through_the_service(tmp_path):
     docs, checks, _ = service.read_oc(write_print(tmp_path / "p.xlsx", print_cells()), two_cfg())
     assert [l["style"] for l in lines(docs)] == ["ZX01A0001", "ZY01A0003"]
     assert not [c for c in checks if c["Result"] == "FAIL"], [c for c in checks if c["Result"] == "FAIL"]
+
+
+def test_a_one_size_line_that_prints_only_its_quantity_orders_it_in_that_size(tmp_path):
+    cells = print_cells(block(20, "ZX01A0005", "BERRETTO - HAT - BLACK", "M", 9, [0], 20, sizes=["UNI"]))
+    cells.update({"X21": 3.0, "AB21": 60.0})
+    docs, problems = parse(write_print(tmp_path / "p.xlsx", cells), cfg(size_map={"UNI": "OS"}))
+    assert problems == [], problems
+    assert [(l["style"], l["sizes"]) for l in lines(docs)][-1] == ("ZX01A0005", {"OS": 3})
+
+
+def test_a_totals_row_of_numbers_alone_is_checked_against_every_block(tmp_path):
+    good = print_cells({"X18": 7, "AB18": 580.0})
+    assert parse(write_print(tmp_path / "g.xlsx", good), cfg())[1] == []
+    assert parse(write_print(tmp_path / "s.xlsx", good), cfg(select=dict(
+        column={"header": "Model", "to": 2}, values=["ZY"], known=["ZX", "ZY"])))[1] == []   # select reads after
+    got = parse(write_print(tmp_path / "b.xlsx", print_cells({"X18": 8, "AB18": 580.0})), cfg())[1]
+    assert any("row 18" in p and "(8 units, 580.00) are not its blocks' (7 units, 580.00)" in p for p in got), got
+
+
+def test_a_text_row_with_numbers_in_the_size_columns_is_not_a_style_row(tmp_path):
+    cells = print_cells({"A15": "NOTE\nwomen", "N15": 0, "AA15": 0, "C16": "* MIN 3 PCS"})
+    docs, problems = parse(write_print(tmp_path / "p.xlsx", cells), cfg())
+    assert problems == [] and len(lines(docs)) == 2, problems

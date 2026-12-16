@@ -64,7 +64,8 @@ which printed header holds what (`check_mapping` validates it when the config lo
                                     # and named in the Checks, never read (one file, two store vendors)
       select: {column: productline, values: [AA], known: [AA, AB]}   # known: every value the brand's configs read
                                     # between them; a row whose value is in none FAILs, naming its units and value
-      columns: {colour_code: {header: Color, split: " : ", part: 1}}   # a cell printing "code : name"
+      columns: {colour_code: {header: Color, split: " : ", part: 1}}   # a cell printing "code : name" (part: -1 is
+                                    # the last part)
       columns: {style: {header: Model, from: 6}}   # characters 6 to the end (to: N ends at N), after any split
       columns: {style: {header: Model, remove: "-"}}   # the cell with every "-" taken out (applied last)
       platform: joor                # start from a built-in platform mapping (PLATFORMS); every key given here
@@ -365,13 +366,15 @@ def _check_blocks(sheet):
 def _spec_ok(v, key):
     if isinstance(v, str):
         return bool(v.strip())
-    ints = [v.get(k, 1) for k in ("part", "from", "to")] if isinstance(v, dict) else []
+    ints = [v.get(k, 1) for k in ("from", "to")] if isinstance(v, dict) else []
+    part = v.get("part", 1) if isinstance(v, dict) else 1
     return (isinstance(v, dict) and key not in NUMBER_KEYS
             and set(v) <= {"header", "split", "part", "from", "to", "remove"}
             and isinstance(v.get("header"), str) and v["header"].strip() and ({"split", "from", "to", "remove"} & set(v))
             and (isinstance(v.get("remove"), str) and v["remove"] != "" if "remove" in v else True)
             and (isinstance(v.get("split"), str) and v["split"] != "" if "split" in v else "part" not in v)
             and all(isinstance(x, int) and not isinstance(x, bool) and x >= 1 for x in ints)
+            and isinstance(part, int) and not isinstance(part, bool) and part != 0
             and v.get("from", 1) <= v.get("to", v.get("from", 1)))
 
 
@@ -729,15 +732,32 @@ def parse(path, brand_cfg):
 
 def _unblock(sheets, sheet):
     """A print's blocks as one sheet of one row per ordered size: ([(name, rows)], problems), the rows above the
-    first header kept for fields. None when no worksheet holds the header row."""
+    first header kept for fields. None when no worksheet holds the header row.
+
+    A style row prints the model and size names and has a quantity row under it (no model text, a value under the
+    quantity, price or value header). A one-size line whose quantity row prints only the line's quantity orders it in
+    that size. A row of numbers with no text under only the quantity and value headers is the print's totals, checked
+    against every block (before select); any other row of numbers with no text is a block the reader did not see."""
     cols = sheet["columns"]
+    dec = sheet.get("decimal", ".")
     want = {norm(x) for x in _headers(sheet)}
     style_h, size_h, qty_h = (norm(head(cols[k])) for k in ("style", "size", "qty"))
+    value_h = norm(head(cols["line_value"])) if "line_value" in cols else None
     line_hs = {norm(head(cols[k])) for k in ("qty", "price", "line_value") if k in cols}
-    out_head, out, top, title, problems = [], [], None, None, []
+    out_head, out, top, title, problems, printed_totals = [], [], None, None, [], []
+    units, value, seen = 0.0, 0.0, 0
 
     def filled(v):
         return not blank(v) and not isinstance(v, Uncached)
+
+    def words(row):   # a printed text, not a number shown as text
+        return any(isinstance(v, str) and v.strip() and not re.fullmatch(r"[\d.,\s]+", v) for v in row)
+
+    def num(v):
+        try:
+            return number(v, dec)
+        except ValueError:
+            return None   # the reader names the cell
 
     for name, rows in sheets:
         h = next((i for i, row in enumerate(rows) if want <= {norm(v) for v in row if filled(v)}), None)
@@ -760,8 +780,11 @@ def _unblock(sheets, sheet):
             got = at(row, key)
             return got[0] if got else (None, None)
 
-        def numbers(row):
-            return [v for v in row if isinstance(v, (int, float)) and not isinstance(v, bool) and v]
+        def under(row, keys):
+            return {j for key in keys for j, _ in at(row, key)}
+
+        def is_qty_row(row):
+            return not words(row) and bool(under(row, line_hs))
 
         r = h + 1
         while r < len(rows):
@@ -771,23 +794,25 @@ def _unblock(sheets, sheet):
                 continue
             sj, st = first(row, style_h)
             sizes = at(row, size_h)
-            if not (isinstance(st, str) and sizes):
-                if numbers(row) and not any(isinstance(v, str) and v.strip() for v in row):
-                    problems.append(f"{name} row {r + 1}: quantities or prices with no style row above them "
-                                    f"({head(cols['style'])!r} and its size names): a block the reader did not see")
+            q_row = rows[r + 1] if r + 1 < len(rows) else []
+            if not (isinstance(st, str) and sizes and is_qty_row(q_row)):
+                cells = {j for j, v in enumerate(row) if filled(v)}
+                if cells and not words(row) and \
+                        any(isinstance(v, (int, float)) and not isinstance(v, bool) and v for v in row):
+                    if value_h and cells <= under(row, {qty_h, value_h}) and first(row, qty_h)[1] is not None:
+                        printed_totals.append((name, r, num(first(row, qty_h)[1]), num(first(row, value_h)[1])))
+                    else:
+                        problems.append(f"{name} row {r + 1}: quantities or prices with no style row above them "
+                                        f"({head(cols['style'])!r} and its size names): a block the reader did not see")
                 r += 1
                 continue
-            q_row = rows[r + 1] if r + 1 < len(rows) else []
             texts, k = [st], r + 2
             while k < len(rows) and [j for j, v in enumerate(rows[k]) if filled(v)] == [sj] \
                     and isinstance(rows[k][sj], str):   # the model's text, continued in its own column
                 texts.append(rows[k][sj])
                 k += 1
             style = " ".join(str(st).split()[:1])
-            if first(q_row, style_h)[1] is not None:
-                problems.append(f"{name} row {r + 1}: {style} has no quantity row under it")
-                r = k
-                continue
+            seen += 1
             vals = {}
             for key in span:
                 if key not in (style_h, size_h):
@@ -802,20 +827,33 @@ def _unblock(sheets, sheet):
                                     "names none in that column)")
                     continue
                 qtys.append((j, q))
-            try:
-                total = sum(number(q, sheet.get("decimal", ".")) or 0 for _, q in qtys)
-                printed = number(vals.get(qty_h), sheet.get("decimal", ".")) or 0
-            except ValueError:
-                total = printed = None   # the reader names the cell
-            if total is not None and total != printed:
+            line_qty = num(vals.get(qty_h)) or 0
+            got = [num(q) for _, q in qtys]
+            total = None if None in got else sum(got)
+            if total == 0 and line_qty and len(names) == 1:   # one size: the line's quantity is that size's
+                qtys, total = [(next(iter(names)), vals.get(qty_h))], line_qty
+            if total is not None and total != line_qty:
                 problems.append(f"{name} row {r + 1}: {style} sizes sum {total:g}, but its {head(cols['qty'])} prints "
-                                f"{printed:g}")
+                                f"{line_qty:g}")
+            units += line_qty
+            value += (num(vals.get(value_h)) or 0) if value_h else 0
             for j, q in qtys:
-                if q not in (0, "0"):
+                if num(q) != 0:
                     out.append(dict(vals, **{size_h: names[j], qty_h: q}))
             r = k
     if top is None:
         return None
+    if seen and not out:
+        problems.append(f"{title}: {seen} lines, none with a quantity: nothing is ordered on this print")
+    if len(printed_totals) > 1:
+        problems.append("a print has one totals row, found " + ", ".join(f"{n} row {r + 1}" for n, r, _, _ in
+                                                                         printed_totals))
+    elif printed_totals:
+        n, r, q, v = printed_totals[0]
+        if q != units or v is None or abs(v - value) > MONEY_TOL:
+            problems.append(f"{n} row {r + 1}: the print's totals ({q if q is None else f'{q:g}'} units, "
+                            f"{v if v is None else f'{v:,.2f}'}) are not its blocks' ({units:g} units, {value:,.2f}): "
+                            f"{NOT_ADDING_UP}")
     rows = [list(x) for x in top] + [out_head] + [[o.get(norm(t)) for t in out_head] for o in out]
     return [(f"{title} (read as lines)", rows)], problems
 
@@ -915,7 +953,8 @@ class Reader:
             t = ident(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else text(v)
             if t is not None and "split" in spec:
                 parts = [x.strip() for x in t.split(spec["split"])]
-                t = parts[spec.get("part", 1) - 1] if len(parts) >= spec.get("part", 1) else None
+                k = spec.get("part", 1)   # from the end when negative: -1 is the last part
+                t = parts[k - 1 if k > 0 else k] if len(parts) >= abs(k) else None
             if t is not None and ("from" in spec or "to" in spec):
                 t = t[spec.get("from", 1) - 1:spec.get("to")]
             if t is not None and "remove" in spec:
