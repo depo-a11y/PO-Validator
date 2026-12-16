@@ -69,6 +69,22 @@ which printed header holds what (`check_mapping` validates it when the config lo
       columns: {style: {header: Model, remove: "-"}}   # the cell with every "-" taken out (applied last)
       platform: joor                # start from a built-in platform mapping (PLATFORMS); every key given here
                                     # overrides it, columns one by one (null drops one)
+      select: {column: {header: Model, to: 2}, values: [AA]}   # the selector may be part of a cell, as columns
+      blocks: true                  # a print converted to a sheet, one block of rows per line (see below)
+      also: {columns: ..., ...}     # a second layout the brand also sends: a whole sheet mapping of its own, read
+                                    # when this one's header row is not in the file (one level: it has no also)
+
+A print converted to a sheet (`blocks: true`) lays each line out as a block of rows under one header row: the style
+row prints the model (columns: style), the other line fields and, under the header `columns: size` names, the line's
+own size names; the row under it prints each size's quantity in the same column, the line's quantity (columns: qty),
+unit price and value; the rows after it, in the model's own column and nothing else, continue the model's text. A
+print's merged cells leave a value anywhere from its header's column up to the next header's, so each header reads the
+first filled cell of that span. Codes are read as printed: a number formatted with leading zeros ("00") is its text
+("09"). Every worksheet holding the header row is read, in order. Each block's sizes must add up to its printed
+quantity, a quantity under a column whose style row names no size fails, and so does a row of numbers with no style row
+above it; a block whose sizes are all empty is a line not ordered and is skipped. Above the header, a field's label may
+share its cell with its value, a line each ("Line: X"). The reader takes no size_columns, size_pairs, sections,
+header_rows, stack_headers, price_from or sheet_name, and no printed totals (totals: none).
 
 The header row is the first row that holds every mapped header; a later row that repeats it (a page break in an
 export) is skipped. A mapped header missing from the sheet, or a mapping key the reader does not know, is a FAIL
@@ -106,7 +122,8 @@ COLUMN_KEYS += ("composition", "fabrication")   # free text for the description'
 COLUMN_KEYS += ("sizing",)   # a row's size names in order (Amiri's order sheet): the k-th size column is its k-th name
 SHEET_KEYS = ("columns", "size_columns", "size_pairs", "size_map", "currency", "rrp_currency", "decimal",
               "line_value_per", "sheet_name", "totals", "ean_prefixes", "platform", "select", "fields",
-              "footer_labels", "zero_labels", "header_rows", "sections", "stack_headers", "price_from")
+              "footer_labels", "zero_labels", "header_rows", "sections", "stack_headers", "price_from", "blocks", "also")
+BLOCKS_REFUSE = ("size_columns", "size_pairs", "sections", "header_rows", "stack_headers", "price_from", "sheet_name")
 NUMBER_KEYS = ("qty", "price", "line_value", "rrp", "qty_gross", "qty_cancelled")
 FIELD_KEYS = ("doc", "issuer", "label", "status", "gender")
 TOTALS_LABEL_KEYS = ("qty_label", "value_label")
@@ -235,6 +252,13 @@ def check_mapping(sheet, cfg):
     gate = (PLATFORMS.get(sheet.get("platform")) or {}).get("fields", {}).get("status", {}).get("require")
     sheet = resolve(sheet)
     out = [f"sheet: unknown key {k!r} (known: {', '.join(SHEET_KEYS)})" for k in sheet if k not in SHEET_KEYS]
+    if "also" in sheet:
+        also = sheet["also"]
+        if isinstance(also, dict) and "also" in also:
+            out.append("sheet: also: a second layout is one level: it has no also of its own")
+        else:
+            out += [re.sub(r"^(sheet: )?", "sheet: also: ", x) for x in check_mapping(also, cfg)]
+    out += _check_blocks(sheet)
     status = (sheet.get("fields") or {}).get("status")
     if gate and not (isinstance(status, dict) and status.get("require")):
         out.append(f"sheet: fields: status must keep a require list: the {sheet['platform']} platform drafts only an "
@@ -324,6 +348,20 @@ def check_mapping(sheet, cfg):
     return out
 
 
+def _check_blocks(sheet):
+    b = sheet.get("blocks")
+    if b is None:
+        return []
+    if not isinstance(b, bool):
+        return [f"sheet: blocks is true or false, got {b!r}"]
+    if not b:
+        return []
+    bad = [k for k in BLOCKS_REFUSE if k in sheet]
+    bad += ["line_value_per"] if sheet.get("line_value_per") not in (None, "line") else []
+    bad += ["printed totals"] if isinstance(sheet.get("totals"), dict) else []
+    return [f"sheet: blocks reads a print's own layout and takes no {', '.join(bad)}"] if bad else []
+
+
 def _spec_ok(v, key):
     if isinstance(v, str):
         return bool(v.strip())
@@ -341,11 +379,12 @@ def _check_new_keys(sheet, cols, cfg):
     out = []
     sel = sheet.get("select")
     if sel is not None and not (isinstance(sel, dict) and set(sel) in ({"column", "values"}, {"column", "values", "known"})
-                                and isinstance(sel["column"], str)
+                                and _spec_ok(sel["column"], "select")
                                 and all(isinstance(sel.get(k, ["x"]), list) and sel.get(k, ["x"])
                                         and all(isinstance(x, str) and x.strip() for x in sel.get(k, ["x"]))
                                         for k in ("values", "known"))):
-        out.append(f"sheet: select is {{column: header, values: [..], known: [..] (optional)}}, got {sel!r}")
+        out.append(f"sheet: select is {{column: header (or part of one, as columns), values: [..], known: [..] "
+                   f"(optional)}}, got {sel!r}")
     elif sel is not None and "known" in sel and {norm(x) for x in sel["values"]} - {norm(x) for x in sel["known"]}:
         out.append(f"sheet: select: known must hold every value this config reads, got {sel['known']!r} without "
                    f"{sorted({norm(x) for x in sel['values']} - {norm(x) for x in sel['known']})}")
@@ -505,7 +544,15 @@ def _biff(data):
     return out
 
 
-def _xlsx(data):
+def _shown(cell):
+    """A cell as printed when its number format pads with zeros ("00" shows 9 as "09"), else its value."""
+    v, f = cell.value, cell.number_format or ""
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and float(v).is_integer() and len(f) > 1 and set(f) == {"0"}:
+        return str(int(v)).zfill(len(f))
+    return v
+
+
+def _xlsx(data, printed=False):
     import openpyxl
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)   # openpyxl drops pictures and shapes; the cells are what count
@@ -516,7 +563,8 @@ def _xlsx(data):
         fws = formulas[ws.title]
         rows = []
         for vrow, frow in zip(ws.iter_rows(), fws.iter_rows()):
-            rows.append([UNCACHED if v.value is None and f.data_type == "f" else v.value for v, f in zip(vrow, frow)])
+            rows.append([UNCACHED if v.value is None and f.data_type == "f" else _shown(v) if printed else v.value
+                         for v, f in zip(vrow, frow)])
         out.append((ws.title, rows))
     return out
 
@@ -524,13 +572,14 @@ def _xlsx(data):
 BIFF_RAW = (b"\x09\x08", b"\x09\x00", b"\x09\x02", b"\x09\x04")
 
 
-def read_sheets(path):
+def read_sheets(path, printed=False):
     """[(sheet name, rows)] for an .xlsx, a BIFF or HTML-table .xls, or a .csv, sniffed from the bytes (an .xls
-    export is often HTML). Raises ValueError for anything else."""
+    export is often HTML). Raises ValueError for anything else. printed: an .xlsx cell's zero-padded number as its
+    printed text."""
     data = open(path, "rb").read()
     head = data[:2048].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
     if data[:4] == b"PK\x03\x04":
-        return _xlsx(data)
+        return _xlsx(data, printed)
     if data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" or data[:2] in BIFF_RAW:
         return _biff(data)
     if head.startswith(b"<") and re.search(rb"<(table|tr|html)\b", data[:65536], re.I):
@@ -600,7 +649,7 @@ def _headers(sheet):
     cols = sheet["columns"]
     sc = sheet.get("size_columns")
     names = [head(v) for v in cols.values()] + (list(sc) if isinstance(sc, list) else [sc["after"]] if sc else [])
-    names += [sheet["select"]["column"]] if sheet.get("select") else []
+    names += [head(sheet["select"]["column"])] if sheet.get("select") else []
     names += [h for p in sheet.get("size_pairs") or [] for h in p]
     t = sheet.get("totals") if isinstance(sheet.get("totals"), dict) else {}
     names += [t[k] for k in ("qty", "value") if "qty" in t]
@@ -648,19 +697,127 @@ def parse(path, brand_cfg):
     bad = check_mapping(sheet, brand_cfg or {})
     if bad:
         return [], bad
-    sheet = resolve(sheet)
-    try:
-        sheets = read_sheets(path)
-    except Exception as e:
-        return [], [f"{os.path.basename(path)}: {e}" if isinstance(e, ValueError) else
-                    f"{os.path.basename(path)} cannot be read as a spreadsheet: {type(e).__name__}: {e}"]
-    found = _find_header(sheets, sheet)
-    if isinstance(found, str):
-        return [], [found]
-    name, rows, h, pos = found
-    if sheet.get("sections"):
-        return _sections(path, sheet, sheets, name, rows, h)
-    return Reader(path, sheet, sheets, name, rows, h, pos).run()
+    layouts = [resolve(sheet)] + ([resolve(sheet["also"])] if sheet.get("also") else [])
+    missed = []
+    for sheet in layouts:
+        try:
+            sheets = read_sheets(path, printed=bool(sheet.get("blocks")))
+        except Exception as e:
+            return [], [f"{os.path.basename(path)}: {e}" if isinstance(e, ValueError) else
+                        f"{os.path.basename(path)} cannot be read as a spreadsheet: {type(e).__name__}: {e}"]
+        blocked = []
+        if sheet.get("blocks"):
+            got = _unblock(sheets, sheet)
+            if got is not None:
+                sheets, blocked = got
+                if "line_value" in sheet["columns"]:
+                    sheet = dict(sheet, line_value_per="line")   # every size row of a block repeats its value
+        found = _find_header(sheets, sheet)
+        if isinstance(found, str):
+            missed.append(found)
+            continue
+        name, rows, h, pos = found
+        if sheet.get("sections"):
+            docs, problems = _sections(path, sheet, sheets, name, rows, h)
+        else:
+            docs, problems = Reader(path, sheet, sheets, name, rows, h, pos).run()
+        return docs, blocked + problems
+    if len(missed) == 1:
+        return [], missed
+    return [], ["; ".join(f"layout {k + 1}{' (also)' if k else ''}: {m}" for k, m in enumerate(missed))]
+
+
+def _unblock(sheets, sheet):
+    """A print's blocks as one sheet of one row per ordered size: ([(name, rows)], problems), the rows above the
+    first header kept for fields. None when no worksheet holds the header row."""
+    cols = sheet["columns"]
+    want = {norm(x) for x in _headers(sheet)}
+    style_h, size_h, qty_h = (norm(head(cols[k])) for k in ("style", "size", "qty"))
+    line_hs = {norm(head(cols[k])) for k in ("qty", "price", "line_value") if k in cols}
+    out_head, out, top, title, problems = [], [], None, None, []
+
+    def filled(v):
+        return not blank(v) and not isinstance(v, Uncached)
+
+    for name, rows in sheets:
+        h = next((i for i, row in enumerate(rows) if want <= {norm(v) for v in row if filled(v)}), None)
+        if h is None:
+            continue
+        width = max(len(r) for r in rows)
+        heads = [(j, text(v)) for j, v in enumerate(rows[h]) if filled(v)]
+        span = {}
+        for k, (j, t) in enumerate(heads):
+            span.setdefault(norm(t), (j, heads[k + 1][0] if k + 1 < len(heads) else width))
+        if top is None:
+            top, title = rows[:h], name
+        out_head += [t for _, t in heads if norm(t) not in {norm(x) for x in out_head}]
+
+        def at(row, key):
+            j0, j1 = span[key]
+            return [(j, row[j]) for j in range(j0, min(j1, len(row))) if filled(row[j])]
+
+        def first(row, key):
+            got = at(row, key)
+            return got[0] if got else (None, None)
+
+        def numbers(row):
+            return [v for v in row if isinstance(v, (int, float)) and not isinstance(v, bool) and v]
+
+        r = h + 1
+        while r < len(rows):
+            row = rows[r]
+            if want <= {norm(v) for v in row if filled(v)}:   # the header again, at a page break
+                r += 1
+                continue
+            sj, st = first(row, style_h)
+            sizes = at(row, size_h)
+            if not (isinstance(st, str) and sizes):
+                if numbers(row) and not any(isinstance(v, str) and v.strip() for v in row):
+                    problems.append(f"{name} row {r + 1}: quantities or prices with no style row above them "
+                                    f"({head(cols['style'])!r} and its size names): a block the reader did not see")
+                r += 1
+                continue
+            q_row = rows[r + 1] if r + 1 < len(rows) else []
+            texts, k = [st], r + 2
+            while k < len(rows) and [j for j, v in enumerate(rows[k]) if filled(v)] == [sj] \
+                    and isinstance(rows[k][sj], str):   # the model's text, continued in its own column
+                texts.append(rows[k][sj])
+                k += 1
+            style = " ".join(str(st).split()[:1])
+            if first(q_row, style_h)[1] is not None:
+                problems.append(f"{name} row {r + 1}: {style} has no quantity row under it")
+                r = k
+                continue
+            vals = {}
+            for key in span:
+                if key not in (style_h, size_h):
+                    v = first(q_row if key in line_hs else row, key)[1]
+                    vals[key] = v if v is not None or key in line_hs else first(q_row, key)[1]
+            vals[style_h] = "\n".join(texts)
+            names = dict(sizes)
+            qtys = []
+            for j, q in at(q_row, size_h):
+                if j not in names:
+                    problems.append(f"{name} row {r + 2}: quantity {q!r} under no size (the style row of {style} "
+                                    "names none in that column)")
+                    continue
+                qtys.append((j, q))
+            try:
+                total = sum(number(q, sheet.get("decimal", ".")) or 0 for _, q in qtys)
+                printed = number(vals.get(qty_h), sheet.get("decimal", ".")) or 0
+            except ValueError:
+                total = printed = None   # the reader names the cell
+            if total is not None and total != printed:
+                problems.append(f"{name} row {r + 1}: {style} sizes sum {total:g}, but its {head(cols['qty'])} prints "
+                                f"{printed:g}")
+            for j, q in qtys:
+                if q not in (0, "0"):
+                    out.append(dict(vals, **{size_h: names[j], qty_h: q}))
+            r = k
+    if top is None:
+        return None
+    rows = [list(x) for x in top] + [out_head] + [[o.get(norm(t)) for t in out_head] for o in out]
+    return [(f"{title} (read as lines)", rows)], problems
 
 
 def _sections(path, sheet, sheets, name, rows, h):
@@ -750,9 +907,10 @@ class Reader:
         return self.pos[norm(self.head(key))] if key in self.cols else None
 
     def cell(self, row, key=None, header=None):
-        j = self.pos[norm(header)] if header is not None else self.col(key)
+        """A row's cell under a mapped key, or under a header (a text, or a spec taking part of the cell)."""
+        j = self.pos[norm(head(header))] if header is not None else self.col(key)
         v = row[j] if j is not None and j < len(row) else None
-        spec = self.cols.get(key) if header is None else None
+        spec = self.cols.get(key) if header is None else header
         if isinstance(spec, dict):
             t = ident(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else text(v)
             if t is not None and "split" in spec:
@@ -773,6 +931,14 @@ class Reader:
             for j, v in enumerate(row):
                 if not isinstance(v, Uncached) and norm(v) == want:
                     return next((x for x in row[j + 1:] if not blank(x)), None), r
+        if self.sheet.get("blocks"):   # a print: the label and its value share a cell, a line each
+            pat = re.compile(r"\s*" + r"\s+".join(map(re.escape, label.split())) + r"(.*)", re.I)
+            for r in rows:
+                for v in self.rows[r]:
+                    for ln in (v.splitlines() if isinstance(v, str) else []):
+                        m = pat.match(ln)
+                        if m:
+                            return m.group(1).strip() or None, r
         return None, None
 
     def _cell_at(self, ref):
@@ -853,7 +1019,7 @@ class Reader:
             if keep is not None and ident(self.cell(row, "style")) is not None:
                 v = text(self.cell(row, header=sel["column"]))
                 if v is None:
-                    self.problems.append(f"{self.name} row {r + 1} has no {sel['column']!r}, so it is no one's line")
+                    self.problems.append(f"{self.name} row {r + 1} has no {head(sel['column'])!r}, so it is no one's line")
                     continue
                 if norm(v) not in keep:
                     left[v] += 1
@@ -891,7 +1057,7 @@ class Reader:
         self._zero_labels()
         docs = self._docs(data)
         for v, (n, q, val) in sorted(unknown.items()):
-            self.problems.append(f"{self.name}: {sel['column']!r} {v!r} is in no brand config's select (known: "
+            self.problems.append(f"{self.name}: {head(sel['column'])!r} {v!r} is in no brand config's select (known: "
                                  f"{', '.join(sel['known'])}): {n} rows, {q:g} units, {self.sheet.get('currency') or ''} "
                                  f"{val:,.2f} would be dropped. Add it to the config of the brand that sells it, and to "
                                  "known in each")
@@ -902,7 +1068,7 @@ class Reader:
         if left and docs:
             docs[0]["notes"].append(f"{sum(left.values())} order rows of other lines ({', '.join(sorted(left))}; "
                                     f"{dropped[0]:g} units, value {dropped[1]:,.2f}) left out: "
-                                    f"this brand config reads only {', '.join(sel['values'])} ({sel['column']!r})")
+                                    f"this brand config reads only {', '.join(sel['values'])} ({head(sel['column'])!r})")
         if not any(d["lines"] for d in docs) and not self.problems and not self.section:   # a section may be empty
             self.problems.append(f"{self.name}: no order lines under the header row {self.h + 1}")
         if self.section:
@@ -1118,7 +1284,8 @@ class Reader:
                         if v is not None:
                             per_size[k][s] = v
             qty = sum(sizes.values())
-            self._recomputed(d, LINE_QTY)
+            if not self.sheet.get("blocks"):   # a block's sizes were gated against its printed quantity
+                self._recomputed(d, LINE_QTY)
         else:
             r = rs[0]
             for s, q, p in self._matrix(r, first):
