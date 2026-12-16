@@ -285,3 +285,21 @@ def test_a_text_row_with_numbers_in_the_size_columns_is_not_a_style_row(tmp_path
     cells = print_cells({"A15": "NOTE\nwomen", "N15": 0, "AA15": 0, "C16": "* MIN 3 PCS"})
     docs, problems = parse(write_print(tmp_path / "p.xlsx", cells), cfg())
     assert problems == [] and len(lines(docs)) == 2, problems
+
+
+def test_a_print_with_no_quantity_on_any_line_says_nothing_is_ordered(tmp_path):
+    cells = print_cells(block(20, "ZX01A0009", "GONNA - ZERO", "WZZ", 9, [0, 0, 0, 0], 10))
+    for ref in [k for k in cells if re.fullmatch(r"[I-P](7|13)", k)]:
+        cells.pop(ref)
+    cells.update({"X7": 0, "AB7": 0, "X13": 0, "AB13": 0})
+    got = parse(write_print(tmp_path / "p.xlsx", cells), cfg())[1]
+    assert any("4 lines, none with a quantity: nothing is ordered" in p for p in got), got
+
+
+def test_part_counts_from_the_end_when_negative(tmp_path):
+    cells = print_cells()
+    docs, problems = parse(write_print(tmp_path / "p.xlsx", cells), cfg(columns=dict(
+        PRINT["columns"], fabric={"header": "Model", "split": " ", "part": -1})))
+    assert problems == [] and [l["fabric"] for l in lines(docs)] == ["BLACK", "BLACK"], problems
+    with pytest.raises(brandm.BrandError, match="columns: fabric is a header text"):
+        cfg(columns=dict(PRINT["columns"], fabric={"header": "Model", "split": " ", "part": 0}))
