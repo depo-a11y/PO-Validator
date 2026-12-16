@@ -113,7 +113,7 @@ import os
 import re
 import warnings
 
-from .otb import NOT_ADDING_UP, GateError, collection_gender, gate_problems, totals  # noqa: F401  (re-exported)
+from .otb import NOT_ADDING_UP, GateError, NotLayout, collection_gender, gate_problems, totals  # noqa: F401  (re-exported)
 from ..util import iso_currency, rrp_header
 
 COLUMN_KEYS = ("style", "colour_code", "colour_name", "fabric", "size", "qty", "price", "line_value", "currency",
@@ -357,6 +357,10 @@ def _check_blocks(sheet):
         return [f"sheet: blocks is true or false, got {b!r}"]
     if not b:
         return []
+    cols = sheet.get("columns") if isinstance(sheet.get("columns"), dict) else {}
+    need = [k for k in ("style", "size", "qty") if k not in cols]
+    if need:
+        return [f"sheet: blocks needs columns: {', '.join(need)} (the model, the size names and the line's quantity)"]
     bad = [k for k in BLOCKS_REFUSE if k in sheet]
     bad += ["line_value_per"] if sheet.get("line_value_per") not in (None, "line") else []
     bad += ["printed totals"] if isinstance(sheet.get("totals"), dict) else []
@@ -401,14 +405,16 @@ def _check_new_keys(sheet, cols, cfg):
             out += [f"sheet: fields: unknown key {k!r} (known: {', '.join(FIELD_KEYS)})" for k in fields if k not in FIELD_KEYS]
             for k, f in fields.items():
                 ok = isinstance(f, dict) and (set(f) == {"cell"} and isinstance(f["cell"], str) and CELL.match(f["cell"])
-                                              or "label" in f and set(f) <= {"label", "require"}
+                                              or "label" in f and set(f) <= {"label", "require", "optional"}
                                               and isinstance(f["label"], str) and f["label"].strip()
-                                              and (k == "status" or "require" not in f))
+                                              and (k == "status" or "require" not in f)
+                                              and (k == "doc" and f.get("optional") is True or "optional" not in f))
                 if ok and "require" in f and not (isinstance(f["require"], list) and f["require"]):
                     ok = False
                 if not ok:
                     out.append(f"sheet: fields: {k} is {{label: text}} (the cell right of it), {{cell: B2}}"
-                               + (", with require: [..] for status" if k == "status" else "") + f", got {f!r}")
+                               + (", with require: [..] for status" if k == "status" else "")
+                               + (", with optional: true when a file may not print it" if k == "doc" else "") + f", got {f!r}")
             if "doc" in fields and "doc" in cols:
                 out.append("sheet: the order number is given twice: columns: doc and fields: doc")
             for k in ("issuer", "label"):
@@ -713,6 +719,8 @@ def parse(path, brand_cfg):
             got = _unblock(sheets, sheet)
             if got is not None:
                 sheets, blocked = got
+                if not sheets:
+                    return [], blocked
                 if "line_value" in sheet["columns"]:
                     sheet = dict(sheet, line_value_per="line")   # every size row of a block repeats its value
         found = _find_header(sheets, sheet)
@@ -844,7 +852,8 @@ def _unblock(sheets, sheet):
     if top is None:
         return None
     if seen and not out:
-        problems.append(f"{title}: {seen} lines, none with a quantity: nothing is ordered on this print")
+        return [], [NotLayout(f"{title}: {seen} lines, none with a quantity: nothing is ordered on this print, so "
+                              "there is nothing to draft (a proposal no quantities were typed into)")]
     if len(printed_totals) > 1:
         problems.append("a print has one totals row, found " + ", ".join(f"{n} row {r + 1}" for n, r, _, _ in
                                                                          printed_totals))
@@ -996,7 +1005,10 @@ class Reader:
             v = self._cell_at(f["cell"]) if "cell" in f else self._label_value(f["label"], range(self.h))[0]
             v = ident(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else text(v)
             where = f.get("cell") or f"right of {f['label']!r}"
-            if v is None:
+            if v is None and f.get("optional"):
+                self.unprinted.append(f"no {key} printed {where}: named after the file; type the {key} in if one is "
+                                      "known")
+            elif v is None:
                 self.problems.append(f"{self.name}: no {key} {where} above the header row")
             elif "require" in f and norm(v) not in {norm(x) for x in f["require"]}:
                 self.problems.append(f"{self.name}: {f['label']} {v!r}, not {' or '.join(f['require'])}: this file is "
@@ -1045,6 +1057,7 @@ class Reader:
         keep = {norm(x) for x in sel["values"]} if sel else None
         known = {norm(x) for x in sel["known"]} if sel and "known" in sel else None
         unknown = {}   # a selector value no brand config reads: [rows, units, value]
+        self.unprinted = []
         self.fields = self._fields()
         data, printed, repeats, left = [], None, 0, collections.Counter()
         dropped = [0, 0.0]   # units and value of the rows `select` leaves out
@@ -1101,6 +1114,7 @@ class Reader:
                                  f"{val:,.2f} would be dropped. Add it to the config of the brand that sells it, and to "
                                  "known in each")
         for d in docs:
+            d["notes"] += self.unprinted
             if not d["lines"]:
                 d["notes"].append(f"{d['doc']} has no line with a quantity (every size row is cancelled or empty): "
                                   "nothing is drafted from it")

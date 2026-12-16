@@ -292,8 +292,12 @@ def test_a_print_with_no_quantity_on_any_line_says_nothing_is_ordered(tmp_path):
     for ref in [k for k in cells if re.fullmatch(r"[I-P](7|13)", k)]:
         cells.pop(ref)
     cells.update({"X7": 0, "AB7": 0, "X13": 0, "AB13": 0})
-    got = parse(write_print(tmp_path / "p.xlsx", cells), cfg())[1]
-    assert any("4 lines, none with a quantity: nothing is ordered" in p for p in got), got
+    path = write_print(tmp_path / "p.xlsx", cells)
+    docs, got = parse(path, cfg())
+    assert docs == [] and len(got) == 1 and "4 lines, none with a quantity: nothing is ordered" in got[0], got
+    _, checks, _ = service.read_oc(path, cfg())
+    (fail,) = [c for c in checks if c["Result"] == "FAIL"]
+    assert "nothing is ordered" in fail["Detail"] and "update the mapping" not in fail["Detail"], fail
 
 
 def test_part_counts_from_the_end_when_negative(tmp_path):
@@ -309,3 +313,25 @@ def test_a_quantity_printed_as_text_still_makes_a_quantity_row(tmp_path):
     cells = print_cells({"X7": "3", "AB7": "300", "X13": "4", "AB13": "280"})
     docs, problems = parse(write_print(tmp_path / "p.xlsx", cells), cfg())
     assert problems == [] and [l["qty"] for l in lines(docs)] == [3, 4], problems
+
+
+@pytest.mark.parametrize("drop", ["size", "qty"])
+def test_blocks_needs_the_size_and_quantity_columns(drop):
+    with pytest.raises(brandm.BrandError, match=f"sheet: blocks needs columns: {drop}"):
+        cfg(columns={k: v for k, v in PRINT["columns"].items() if k != drop})
+
+
+def test_a_doc_the_print_dropped_is_named_after_the_file_when_optional(tmp_path):
+    cells = print_cells({"A1": "Collection: SYNTH 2099\nCurrency: EURO"})
+    path = write_print(tmp_path / "proposal.xlsx", cells)
+    assert any("no doc right of 'Order Proposal:'" in p for p in parse(path, cfg())[1])
+    docs, problems = parse(path, cfg(fields=dict(PRINT["fields"], doc={"label": "Order Proposal:", "optional": True})))
+    assert problems == [] and [d["doc"] for d in docs] == ["proposal"], problems
+    assert any("no doc printed" in n for n in docs[0]["notes"]), docs[0]["notes"]
+
+
+def test_only_doc_may_be_optional():
+    with pytest.raises(brandm.BrandError, match="fields: gender is"):
+        cfg(fields=dict(PRINT["fields"], gender={"label": "Line:", "optional": True}))
+    with pytest.raises(brandm.BrandError, match="fields: doc is"):
+        cfg(fields=dict(PRINT["fields"], doc={"label": "Order Proposal:", "optional": "yes"}))
