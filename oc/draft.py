@@ -227,6 +227,26 @@ def place_unmapped(lines, brand, catalog):
         l["flag"] = f"{said}: write the code (MERGE onto a live product, or NEW)"
 
 
+def guard_duplicates(lines, brand, catalog):
+    """duplicate_guard: a line whose code no live product has, while a live product of its style is titled in the colour
+    it prints, is flagged naming that product: a NEW product under a guessed colour code would duplicate it."""
+    if not brand.get("duplicate_guard"):
+        return
+    ign = brand.get("match_ignore") or ""
+    for l in lines:
+        if l.get("flag") or not l["code"]:
+            continue
+        product, note, _ = catalog.match(l["code"], ign)
+        if product is not None or note.startswith("AMBIGUOUS"):
+            continue
+        hits = live_colour(brand, catalog, l) or []
+        if hits:
+            named = ", ".join(f"{p['handle']} ({c}, ID {p['id']})" for c, p in hits)
+            l["flag"] = (f"{l['code']} is not live, but {named} is style {l['style']} titled in "
+                         f"{l.get('colour_name') or l['colour']}: a NEW product would duplicate it (duplicate_guard); "
+                         "write the code (MERGE onto its ID if it is this product, or NEW)")
+
+
 def _gender_from(l, d):
     """Where a line's gender was printed: the line or its document, with the reader's own source for it when it
     recorded one (a JOOR collection name or ship-to/bill-to account)."""
@@ -370,6 +390,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
     lines = oc_lines(docs, brand)
     swapped = join_alt(lines, catalog, brand.get("match_ignore") or "")
     place_unmapped(lines, brand, catalog)
+    guard_duplicates(lines, brand, catalog)
     lines, merged = merge_repeats(lines)
     dup = [c for c, n in collections.Counter(l["code"] for l in lines if not l.get("flag")).items() if n > 1]
     R = Resolver(brand, catalog, history, tag_lookup, lines, cart, exports)   # a flagged line is an OC product too
@@ -518,7 +539,9 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
         if l.get("printed_code"):
             spelled.append(f"{l['printed_code']} -> {code}")
         cname, cn_src, cn_why = housestyle.colour_words(
-            brand, *R.colour_name(code, l.get("colour_name") if brand.get("colour_name_from_oc") else None))
+            brand, *R.colour_name(code, l.get("colour_name") or l.get("colour") if brand.get("colour_name_printed")
+                                  else l.get("colour_name") if brand.get("colour_name_from_oc") else None,
+                                  printed=brand.get("colour_name_printed")))
         gender, pclass = R.gender_of(code, l["gender"]), R.product_class_of(code, l["product_class"])
         ptype, t_src, t_why = R.product_type(code, pclass, gender)
         title, ti_src, ti_why = housestyle.new_title(brand, R, code, *R.title(code, pclass, cname))

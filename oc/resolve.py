@@ -250,9 +250,11 @@ class Resolver:
         """Whether a code (its body and colour code) has this fabric, as vote_key reads it; never for a fabric of None."""
         return fabric is not None and self.vote_key(body, colour)[1] == fabric
 
-    def colour_name(self, code, own=None):
+    def colour_name(self, code, own=None, printed=False):
         """(name, source, why) for a NEW product's colour. `own` is the OC line's own colour description, used only
-        when neither the catalog nor a cart names the colour code (brand colour_name_from_oc)."""
+        when neither the catalog nor a cart names the colour code (brand colour_name_from_oc), or before the catalog
+        when `printed` (brand colour_name_printed: the code is a per-style guess, so its catalog name may be another
+        colour's)."""
         _, body, colour = split_code(code)
         v, n, tot, how, blank, short = self._colour_votes(code, "title_colour")
         refused = self.bar_refusal(how, colour, short and f"titled '{short}'", n, tot, blank)
@@ -268,6 +270,9 @@ class Resolver:
                                       + self.cart_why(row, "Color Description agrees"))
             return name, self.src(row), self.cart_why(row, f"Color Description '{row['colour']}'") + (
                 f"; {refused}" if refused else "")
+        if printed and own and str(own).strip() and not CLEAN_COLOUR.findall(str(own)):
+            return tidy_colour(str(own).lower()), "OC", (f"the order's colour '{str(own).strip()}' (colour_name_printed: "
+                                                         f"colour code {colour} is a per-style guess)")
         if v:
             return v, "catalog", f"{how} {colour} titled '{v}' on {share(n, tot, blank)}"
         if own and str(own).strip() and not CLEAN_COLOUR.findall(str(own)):

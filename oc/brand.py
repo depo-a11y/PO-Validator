@@ -128,6 +128,12 @@ exact code match: an amber MERGE); otherwise it is flagged, and with `colour_cod
 live product of the same style titled in the printed colour as a possible match (a guess is never merged). A line
 with no colour, where the join_key needs a colour code, is flagged too. A FLAG row carries its OC line in the OC Line
 column, so complete and reconcile meet the code a person writes there with the line's quantities and price.
+
+For a brand whose colour codes are per style (Represent: Black is 01 on one style, 001 on another), so a colour_codes
+line is a guess: `duplicate_guard` (default false) flags a line whose code is not live while a live product of its
+style is titled in the colour it prints, naming that product (it would be a NEW duplicate of it); and
+`colour_name_printed` (default false) titles a NEW product in the colour the order prints, never in a name the catalog
+gives the guessed code. Both are off unless a config names them.
 """
 import collections
 import copy
@@ -150,7 +156,7 @@ DEFAULTS = dict(
     unknown="-", womens_prefix="Womens ", history=[], product_class_types={},
     colour_families={}, default_gender="MEN", country_names={},
     colour_vote_bar=0.6,
-    title_style_number=False, colour_name_from_oc=False, type_newest_season=False, type_backed_only=False,
+    title_style_number=False, colour_name_from_oc=False, colour_name_printed=False, duplicate_guard=False, type_newest_season=False, type_backed_only=False,
     placeholder_codes=["TBU", "TBC", "TBA"], flag_lines=[], colour_codes_live=False,
 )
 
@@ -592,7 +598,7 @@ def _numbers(cfg, source):
         raise BrandError(f"{source}: title_spelling maps a title word to its house spelling ('Ss: SS'), got {spell!r}")
     _flags(cfg, source)
     for key in ("title_style_number", "colour_name_from_oc", "type_newest_season", "type_backed_only",
-                "colour_codes_live"):
+                "colour_codes_live", "colour_name_printed", "duplicate_guard"):
         if not isinstance(cfg.get(key), bool):
             raise BrandError(f"{source}: {key} is true or false, got {cfg.get(key)!r}")
     cfg.pop("price_round", None)   # retail is never fitted or rounded since 2026-11-12; an old config's key is unused

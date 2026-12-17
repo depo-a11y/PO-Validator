@@ -492,3 +492,57 @@ def test_a_line_wide_ean_is_left_out_with_a_warn_and_never_on_every_size(tmp_pat
     gtin = "Variant Metafield: Variant.gtin [single_line_text_field]"
     assert all(r.get(gtin) is None for r in rows)
     assert _by(checks)["EANs per size"]["Result"] == "WARN" and "0000000000017" in _by(checks)["EANs per size"]["Detail"]
+
+
+# ---- Represent: colour codes per style. A guessed code must never draft a NEW duplicate, nor title another colour -----
+def test_duplicate_guard_flags_a_new_line_whose_style_is_live_in_its_printed_colour(tmp_path):
+    rows, _, checks, _ = _build(tmp_path, _docs(("ZZ01", "Black")),
+                                _brand(colour_codes={"Black": "XX"}, duplicate_guard=True))
+    assert {r["Command"] for r in rows} == {"FLAG"}
+    assert "would duplicate" in rows[0][FLAG_COL] and "ZZ01 BK" in rows[0][FLAG_COL]
+
+
+def test_without_duplicate_guard_the_line_is_new_as_before(tmp_path):
+    rows, _, _, _ = _build(tmp_path, _docs(("ZZ01", "Black")), _brand(colour_codes={"Black": "XX"}))
+    assert {r["Command"] for r in rows} == {"NEW"}
+
+
+def test_duplicate_guard_leaves_a_new_colour_of_a_live_style_new(tmp_path):
+    rows, _, _, _ = _build(tmp_path, _docs(("ZZ01", "Olive")),
+                           _brand(colour_codes={"Olive": "XX"}, duplicate_guard=True))
+    assert {r["Command"] for r in rows} == {"NEW"}
+
+
+def test_duplicate_guard_never_touches_a_line_that_merges(tmp_path):
+    rows, _, _, _ = _build(tmp_path, _docs(("ZZ01", "Black")), _brand(duplicate_guard=True))
+    assert {r["Command"] for r in rows} == {"MERGE"}
+
+
+def test_colour_name_printed_titles_a_new_product_in_the_colour_the_order_prints(tmp_path):
+    rows, _, _, _ = _build(tmp_path, _docs(("ZZ09", "Black")),
+                           _brand(colour_codes={"Black": "NV"}, colour_name_printed=True))
+    assert {(r["Command"], r["Title"]) for r in rows} == {("NEW", "T-shirt in Black")}
+
+
+def test_without_colour_name_printed_the_title_colour_comes_from_the_code(tmp_path):
+    rows, _, _, _ = _build(tmp_path, _docs(("ZZ09", "Black")), _brand(colour_codes={"Black": "NV"}))
+    assert {(r["Command"], r["Title"]) for r in rows} == {("NEW", "T-shirt in NV")}
+
+
+@pytest.mark.parametrize("key", ["duplicate_guard", "colour_name_printed"])
+def test_the_represent_switches_are_true_or_false(key):
+    with pytest.raises(brandm.BrandError):
+        _brand(**{key: "yes"})
+
+
+def test_colour_name_printed_wins_over_a_catalog_name_for_the_guessed_code(tmp_path, monkeypatch):
+    from oc.resolve import Resolver
+    monkeypatch.setattr(Resolver, "_colour_votes", lambda self, code, field: ("Navy", 3, 3, "same style+colour", 0, None))
+    monkeypatch.setattr(Resolver, "bar_refusal", lambda self, *a: None)
+    on, _, _, _ = _build(tmp_path, _docs(("ZZ09", "Black")), _brand(colour_codes={"Black": "NV"}, colour_name_printed=True))
+    off, _, _, _ = _build(tmp_path, _docs(("ZZ09", "Black")), _brand(colour_codes={"Black": "NV"}))
+    assert {r["Title"] for r in on} == {"T-shirt in Black"} and {r["Title"] for r in off} == {"T-shirt in Navy"}
+    docs = _docs(("ZZ09", "Black"))
+    docs[0]["lines"][0]["colour_name"] = "Black"
+    oc, _, _, _ = _build(tmp_path, docs, _brand(colour_codes={"Black": "NV"}, colour_name_from_oc=True))
+    assert {r["Title"] for r in oc} == {"T-shirt in Navy"}   # colour_name_from_oc stays a fallback (Stone Island)
