@@ -513,6 +513,14 @@ def test_duplicate_guard_leaves_a_new_colour_of_a_live_style_new(tmp_path):
     assert {r["Command"] for r in rows} == {"NEW"}
 
 
+def test_duplicate_guard_keeps_the_flag_a_line_already_carries(tmp_path):
+    rows, _, _, _ = _build(tmp_path, _docs(("ZZ01", "Black")),
+                           _brand(colour_codes={"Black": "XX"}, duplicate_guard=True,
+                                  flag_lines=[dict(code="ZZ01 XX", reason="a reorder; check the code")]))
+    assert {r["Command"] for r in rows} == {"FLAG"}
+    assert "a reorder; check the code" in rows[0][FLAG_COL] and "would duplicate" not in rows[0][FLAG_COL]
+
+
 def test_duplicate_guard_never_touches_a_line_that_merges(tmp_path):
     rows, _, _, _ = _build(tmp_path, _docs(("ZZ01", "Black")), _brand(duplicate_guard=True))
     assert {r["Command"] for r in rows} == {"MERGE"}
