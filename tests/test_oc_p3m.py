@@ -196,7 +196,6 @@ def _twice(tmp_path):
 
 
 @pytest.mark.parametrize("make, needle", [(lambda b, t: _twice(t), "the confirmation starts again"),
-                                          (lambda b, t: b(blank_ref=True), "the Ref. is blank"),
                                           (lambda b, t: b(sub_off=1), "its Subtotal prints"),
                                           (lambda b, t: b("inline", cover_qty=(5, 6)), "the cover's QUANTITY")])
 def test_a_refusal_for_what_the_document_is_never_points_at_the_ai_reader(build, tmp_path, make, needle):
@@ -216,10 +215,12 @@ def test_a_bare_dollar_or_yen_srp_must_name_the_order_currency(build):
     assert not [p for p in problems(build()) if "SRP" in p]   # the fixture's bare $ SRPs on a USD order read
 
 
-def test_a_blank_ref_is_refused(build):
+def test_a_blank_ref_is_read_as_a_line_with_no_style_and_never_refuses_the_file(build):
+    """Gosha SS27 prints two lines with a blank Ref.: the line is read (style None) for the draft to flag, so the
+    other lines of the order still draft (Colwyn 2026-12-11 skeleton rule)."""
     docs, probs = p3m.parse(build(blank_ref=True))
-    assert probs == ["3999001 p2 line 6 TEST CAP navy: the Ref. is blank, so the line has no style code to join on"]
-    assert lines(docs)[5]["style"] is None
+    assert probs == []
+    assert lines(docs)[5]["style"] is None and lines(docs)[5]["qty"] > 0
 
 
 @pytest.mark.parametrize("fault,want", [(dict(price_list="EUR"), "Price list 'EUR' but the money columns are in USD"),

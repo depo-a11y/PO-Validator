@@ -93,7 +93,8 @@ def _to_store_sizes(l, known, size_map, quorum=None):
 
 def oc_lines(docs, brand=None):
     """One dict per OC line, keyed by `code`: the store's manufacture_code by the brand's join_key. A line the tool
-    must not place carries `flag` (the reason, for a FLAG row): a placeholder style (placeholder_codes, its code blank)
+    must not place carries `flag` (the reason, for a FLAG row): a line with no style printed (its code blank), a
+    placeholder style (placeholder_codes, its code blank)
     or a line the config's flag_lines names, or a line with no colour where the join_key needs a colour code. A line
     whose colour colour_codes lacks carries `unmapped` (the colour) and the code '' until place_unmapped joins it by
     join_key_alt or flags it. An EAN printed once for a whole line is no size's GTIN: it is left out (`ean_line`)."""
@@ -112,7 +113,9 @@ def oc_lines(docs, brand=None):
                 row["hs_code"] = {s: row["hs_code"] for s in l["sizes"]}                  # admilano): every size's
             if row.get("ean") is not None and not isinstance(row["ean"], dict):
                 row["ean_line"], row["ean"] = row["ean"], None
-            if is_placeholder(brand, l["style"]):
+            if not str(l["style"] or "").strip():
+                row.update(code="", flag="no style code printed: write the store's manufacture code")
+            elif is_placeholder(brand, l["style"]):
                 row.update(code="", flag=f"style printed as {norm_code(l['style'])}, a placeholder (placeholder_codes): "
                                          "write the store's manufacture code")
             elif flag_reason(brand, row, (code, code_alt)):
@@ -354,7 +357,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
         """FLAG rows for a line the tool must not place: what is certain filled (sizes, quantities, cost), the code as
         printed or blank, the reason in the Flag column; the whole row amber."""
         _to_store_sizes(l, [], brand.get("size_map"))
-        flagged.append(f"{l['code'] or l['style']} ({_src(l)}): {reason}")
+        flagged.append(f"{l['code'] or str(l['style'] or '').strip() or l.get('description') or 'no style'} ({_src(l)}): {reason}")
         for size in sort_sizes(l["sizes_norm"]):
             row = {}
             cell(row, "Command", "FLAG", FLAG_SRC, f"{_src(l)}: {reason}")

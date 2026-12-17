@@ -529,8 +529,6 @@ def _variant(d, item, pno, vrow, rows, is_qty_row):
         if not after or after[0][0]["text"] != "Ref." or sum(r[0]["text"] == "Ref." for r in after) != 1:
             problems.append(f"{tag}: expected one Ref. row right under the quantities")
         style = " ".join(w["text"] for w in after[0][1:]) if after and after[0][0]["text"] == "Ref." else ""
-        if not style:
-            problems.append(NotLayout(f"{tag}: the Ref. is blank, so the line has no style code to join on"))
         srp = [r for r in after[1:] if rrp_label(r[0]["text"])]
         comp = [text(r) for r in after[1:] if not rrp_label(r[0]["text"])]
         rrp = None

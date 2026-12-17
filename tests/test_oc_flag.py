@@ -407,6 +407,17 @@ def test_a_line_with_no_colour_is_a_flag_row_saying_so(tmp_path, colour):
     assert rows[0][FLAG_COL].startswith("no colour printed")
 
 
+@pytest.mark.parametrize("style", [None, "", "  "])
+def test_a_line_with_no_style_is_a_flag_row_saying_so(tmp_path, style):
+    rows, _, checks, _ = _build(tmp_path, _docs((style, "Black"), ("ZZ01", "Black")), _brand())
+    flagged = [r for r in rows if r["Command"] == "FLAG"]
+    assert {r[CODE] for r in flagged} == {None} and len(flagged) == 2
+    assert flagged[0][FLAG_COL].startswith("no style code printed")
+    assert "None (" not in _by(checks)[FLAG_CHECK]["Detail"] and "no style (D1 line 1)" in _by(checks)[FLAG_CHECK]["Detail"]
+    assert {r["Command"] for r in rows if r not in flagged} == {"MERGE"}
+    assert _by(checks)["Qty per code+size equals the OC"]["Result"] == "PASS"
+
+
 def test_a_flag_row_carries_its_oc_line(tmp_path):
     rows, _, _, _ = _build(tmp_path, _docs(("ZZ09", "Black"), ("TBU", "Black")), _brand())
     assert sorted((r["Command"], r.get(OC_LINE) or "") for r in rows) == [("FLAG", "D1 line 2"), ("FLAG", "D1 line 2"),
