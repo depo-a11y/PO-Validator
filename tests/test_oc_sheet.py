@@ -1370,3 +1370,42 @@ def test_a_select_value_no_brand_config_knows_fails_naming_its_units_and_value(t
     assert [l["style"] for l in lines(sheet.parse_checked(path, known_cfg(["AA"], ["AA", "BB", "CC"])))] == ["AA100"]
     with pytest.raises(brandm.BrandError, match=re.escape("select: known must hold every value this config reads")):
         known_cfg(["AA", "BB"], ["AA", "CC"])
+
+
+# ---- status warn: a status the brand config accepts with a WARN (Entire Studios' Pending JOOR exports) -------------
+PENDING_OK = dict(fields=dict(status=dict(label="Order Status:", require=["Approved"], warn=["Pending"])))
+
+
+def test_a_status_the_config_accepts_with_a_warn_drafts_and_says_so(tmp_path):
+    docs, checks, _ = service.read_oc(joor_file(tmp_path / "j.xlsx", status="Pending"), platform_cfg(PENDING_OK))
+    assert docs and docs[0]["total_qty"] == 5
+    (w,) = [c for c in checks if c["Check"] == sheet.STATUS_CHECK]
+    assert w["Result"] == "WARN" and "77001: Order Status: 'Pending', not Approved" in w["Detail"]
+
+
+def test_an_approved_export_carries_no_status_warn(tmp_path):
+    _, checks, _ = service.read_oc(joor_file(tmp_path / "j.xlsx"), platform_cfg(PENDING_OK))
+    assert not [c for c in checks if c["Check"] == sheet.STATUS_CHECK]
+
+
+def test_a_status_in_neither_list_still_fails(tmp_path):
+    got = problems(joor_file(tmp_path / "j.xlsx", status="Cancelled"), platform_cfg(PENDING_OK))
+    assert any("'Cancelled', not Approved" in p for p in got), got
+
+
+def test_without_warn_a_pending_export_still_fails(tmp_path):
+    got = problems(joor_file(tmp_path / "j.xlsx", status="Pending"), platform_cfg())
+    assert any("'Pending', not Approved" in p for p in got), got
+
+
+@pytest.mark.parametrize("bad", [dict(label="Order Status:", warn=["Pending"]),
+                                 dict(label="Order Status:", require=["Approved"], warn=[]),
+                                 dict(label="Order Status:", require=["Approved"], warn="Pending")])
+def test_warn_is_a_non_empty_list_beside_require(bad):
+    with pytest.raises(brandm.BrandError):
+        platform_cfg(dict(fields=dict(status=bad)))
+
+
+def test_only_status_takes_warn():
+    with pytest.raises(brandm.BrandError, match="fields: doc is"):
+        platform_cfg(dict(fields=dict(doc=dict(label="PO Number:", warn=["x"]))))

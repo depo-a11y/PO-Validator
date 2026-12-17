@@ -46,6 +46,7 @@ which printed header holds what (`check_mapping` validates it when the config lo
         doc: {label: "PO Number:"}  # the first filled cell right of this label
         issuer: {cell: B2}          # or a fixed cell
         status: {label: "Order Status:", require: [Approved]}   # anything else is not a confirmed order: FAIL
+        status: {label: "Order Status:", require: [Approved], warn: [Pending]}   # or: Pending drafts, with a WARN
         gender: {label: "Order Name:"}   # an order or drop name (MENS-EDIT-K): a gender word in it is the order's
                                          # gender, for every line whose own gender column is blank or absent
       totals: {qty_label: "Units:", value_label: "Subtotal:"}   # or totals right of their labels, anywhere
@@ -128,6 +129,7 @@ BLOCKS_REFUSE = ("size_columns", "size_pairs", "sections", "header_rows", "stack
 NUMBER_KEYS = ("qty", "price", "line_value", "rrp", "qty_gross", "qty_cancelled")
 FIELD_KEYS = ("doc", "issuer", "label", "status", "gender")
 TOTALS_LABEL_KEYS = ("qty_label", "value_label")
+STATUS_CHECK = "Order status is a confirmed one"
 # Order platforms whose exports share one layout whatever the brand. Header texts may carry {currency} and
 # {rrp_currency}, filled from the brand's sheet: currency and rrp_currency, so an export in another currency fails
 # on its header. A brand config names one with `platform:` and overrides any key.
@@ -405,15 +407,17 @@ def _check_new_keys(sheet, cols, cfg):
             out += [f"sheet: fields: unknown key {k!r} (known: {', '.join(FIELD_KEYS)})" for k in fields if k not in FIELD_KEYS]
             for k, f in fields.items():
                 ok = isinstance(f, dict) and (set(f) == {"cell"} and isinstance(f["cell"], str) and CELL.match(f["cell"])
-                                              or "label" in f and set(f) <= {"label", "require", "optional"}
+                                              or "label" in f and set(f) <= {"label", "require", "warn", "optional"}
                                               and isinstance(f["label"], str) and f["label"].strip()
                                               and (k == "status" or "require" not in f)
                                               and (k == "doc" and f.get("optional") is True or "optional" not in f))
                 if ok and "require" in f and not (isinstance(f["require"], list) and f["require"]):
                     ok = False
+                if ok and "warn" in f and not ("require" in f and isinstance(f["warn"], list) and f["warn"]):
+                    ok = False
                 if not ok:
                     out.append(f"sheet: fields: {k} is {{label: text}} (the cell right of it), {{cell: B2}}"
-                               + (", with require: [..] for status" if k == "status" else "")
+                               + (", with require: [..] (and warn: [..]) for status" if k == "status" else "")
                                + (", with optional: true when a file may not print it" if k == "doc" else "") + f", got {f!r}")
             if "doc" in fields and "doc" in cols:
                 out.append("sheet: the order number is given twice: columns: doc and fields: doc")
@@ -1010,6 +1014,10 @@ class Reader:
                                       "known")
             elif v is None:
                 self.problems.append(f"{self.name}: no {key} {where} above the header row")
+            elif "warn" in f and norm(v) in {norm(x) for x in f["warn"]}:
+                self.status_warn = (f"{f['label']} {v!r}, not {' or '.join(f['require'])}: drafted because the brand "
+                                    "config accepts it with a WARN (fields: status: warn), so its quantities may still "
+                                    "change; check them against the confirmed order")
             elif "require" in f and norm(v) not in {norm(x) for x in f["require"]}:
                 self.problems.append(f"{self.name}: {f['label']} {v!r}, not {' or '.join(f['require'])}: this file is "
                                      "not a confirmed order, so nothing is drafted from it")
@@ -1057,7 +1065,7 @@ class Reader:
         keep = {norm(x) for x in sel["values"]} if sel else None
         known = {norm(x) for x in sel["known"]} if sel and "known" in sel else None
         unknown = {}   # a selector value no brand config reads: [rows, units, value]
-        self.unprinted = []
+        self.unprinted, self.status_warn = [], None
         self.fields = self._fields()
         data, printed, repeats, left = [], None, 0, collections.Counter()
         dropped = [0, 0.0]   # units and value of the rows `select` leaves out
@@ -1115,6 +1123,8 @@ class Reader:
                                  "known in each")
         for d in docs:
             d["notes"] += self.unprinted
+            if self.status_warn:
+                d["status_warn"] = self.status_warn
             if not d["lines"]:
                 d["notes"].append(f"{d['doc']} has no line with a quantity (every size row is cancelled or empty): "
                                   "nothing is drafted from it")
@@ -1526,6 +1536,11 @@ def parse_checked(path, brand_cfg=None):
     if not docs:
         raise GateError(["no order confirmations found"])
     return docs
+
+
+def reader_warnings(docs):
+    """[(check, detail)]: a WARN for each order whose printed status the config accepts only with a WARN."""
+    return [(STATUS_CHECK, f"{d['doc']}: {d['status_warn']}") for d in docs if d.get("status_warn")]
 
 
 def doc_label(d):
