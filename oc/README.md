@@ -104,6 +104,17 @@ now off by Colwyn's rule of 2026-11-12.
   ("20272", "FALL / WINTER": F/W 27); a line flagged Cancelled is left out and named, with its units and value, in the
   Checks; it prints no totals, so they are recomputed and said so. The export prints no issuer: a config that serves
   both layouts names `oc_label` only.
+- `richemont` reads the order confirmation Richemont's maisons print (Azzedine Alaïa SAS, season orders and
+  reorders). Each article is one size: its code is read from its end, the suffix being the size printed last in the
+  description (TU is U), the colour code the three characters before it, the style the rest, so
+  `join_key: "{style} {colour}"`; a code that does not end with its size's suffix is refused. Each size keeps its
+  EAN (`ean`, GS1 check digit checked). Amounts print as "1 234,56" or "1,234.56"; a confirmation's amounts must all
+  be one of the two, or it is refused (no decimal mark is guessed). Every article's total must be qty x wholesale,
+  TOTAL must equal SUBTOTAL, and the lines must reproduce both. RSP* is an RRP in the document's currency when the
+  footnote names it, so a EUR one only reaches the Review. Identity: `oc_supplier` the Finance contact's email
+  domain, `oc_label` the maison printed before ORDER CONFIRMATION, and `oc_customer` the Customer Number (in quotes),
+  all required: another retailer's confirmation has the same issuer and maison. A maison's shipping invoice is refused
+  as "not an order confirmation".
 - OC spreadsheet: `adapter: sheet` reads a brand's OC sent as .xlsx, .xls (BIFF, or the HTML-table ".xls" some
   order desks export) or .csv, by the config's `sheet:` column mapping (see "Spreadsheet OCs" below).
 - Matching and identity keys, any reader, off unless set: `match_ignore` (separator characters such as "-_ " left
@@ -111,7 +122,8 @@ now off by Colwyn's rule of 2026-11-12.
   a NEW row the OC's; two live codes that become equal stop the draft naming both), `oc_style_prefix` (every OC
   line's style must start with one, for a brand that shares an agency's issuer; it counts as an identity check),
   `join_key_alt` (a second template, tried only for a line whose `join_key` code finds no live product; it may
-  also use `{style_alt}`, a sheet's `columns: style_alt`; each line joined so is an INFO check, printed -> live,
+  also use `{style_alt}`, a sheet's `columns: style_alt`, or for a line that has none the style `export_styles`
+  names for its printed style; each line joined so is an INFO check, printed -> live,
   and complete and reconcile key it the same way, `match_ignore` applied) and `size_map` (see Sizes).
 - Config state, off unless set: `hold` (a sentence; every path that uses the config, read, draft, complete,
   finalize and the cart, refuses with it before reading or writing anything) and `source_kind` (a short text such
@@ -228,6 +240,47 @@ Brand config keys the cart uses: `colour_families`, `subcategory_types` (cart Su
 A `product_class_types` or `subcategory_types` value may be a list (first valid Type for the gender wins) or a
 full Type starting MEN, WOMEN or UNISEX.
 
+## Order exports: the season's MAIN and PRE files
+
+    service.draft(oc, catalog, brand, order_exports=[MAIN/BAG.xlsx, MAIN/RTW.xlsx, PRE/RTW.xlsx, ...])
+
+Some brands print only codes, sizes, quantities and prices on the OC. The season's order exports (one file per division
+in the brand's MAIN and PRE folders; the page takes several at once) carry the rest, and `oc/orderexport.py` reads them
+as cart rows, so the Resolver takes from them what it takes from a cart: the Name (a NEW title's product words, before
+anything the OC prints; only a live product of the same style and fabric comes first), the gender (a word such as WOMAN
+in Division or Department; PRET A PORTER names none, so the brand's default_gender), the Type (Subcategory, then
+Category, through `subcategory_types` or `product_class_types`, with the gender in front), the colour words (capitals
+made title words, respelled by `colour_spelling`, e.g. `Noir: Black`) and colour family, and the size run when nothing
+else gives one. Each such cell is amber, source "order export", its Why naming the file, row and printed Season
+(`MAIN-SHOES.xlsx row 2 (99S): ...`). The M.S.R.P. is a NEW price only in AUD; in euros the Review names it and the
+price stays blank. A cart's own row comes first.
+
+The OC is the authority for what was bought. Nothing in an export is drafted unless an uploaded OC carries its code:
+the INFO check "Order export lines not on any uploaded OC" and a Review row each ("on PRE/BAGS.xlsx row 4 (99W), not on
+any uploaded OC") list the rest. An export disagreeing with the OC on wholesale, a size's quantity or a printed colour name
+is a WARN listing each case; the OC's is used. An OC code no export joins takes nothing from them (INFO, and a Review
+row saying so). A code in two exports uses the row whose Season (99S is S/S 99, 99W F/W 99, CARRY OVER none) is the
+run's, else the first uploaded, and a WARN names the fields they disagree on; twice in one file, the first row, a WARN.
+Two uploads of one name are told apart by their folder (`Main/RTW.xlsx`, `PRE/RTW.xlsx`); the page names the second
+`RTW (2).xlsx`, and the Season in each Why tells MAIN from PRE.
+
+The join is exact: the brand's join_key over the Style Number and the code part of the Color Code (`A1 - NOIR` is A1),
+which fills both `{colour}` and `{colour_code}`. An OC style one character off an export's with the same colour code is
+a WARN naming both and is not joined. `export_styles` (OC style: export style) in the brand config joins it, an INFO;
+without join_key_alt the draft still writes the OC's code. Zero OC codes in the exports is a FAIL (the wrong exports).
+The store's code follows the export (an OC that misprints a style), so add `join_key_alt: "{style_alt} {colour}"`:
+export_styles gives the line that style as `{style_alt}`, so the line merges into the live product under the store's
+code, and its MERGE row's Why names the code the OC printed. Where no live product has either code, the NEW product
+is drafted under the store's spelling: its code cell is amber, its Why names the code the OC prints, and an INFO check
+lists each. Every check that compares the PO with the OC (the qty checks, complete, reconcile, a prior PO's Changes)
+keys the line the same way; the exports still join it by the OC's code.
+
+The gate: NuORDER's Summary tab. Where Excel saved its Total Units and Order Total they must equal the rows'; as NuORDER
+writes them (formulas never calculated), each must sum the data sheet's Total Units or Total Price column over exactly
+its rows. A file that is not an order export the tool knows, a quantity that is not whole, or a Summary that disagrees is
+a FAIL naming the file, and no draft. No Summary at all is a WARN. Only NuORDER's Order Data is read for now;
+`orderexport.FORMATS` is where a JOOR export goes.
+
 ## Before the OC: the cart as the order
 
     python -m oc draft --cart CART.xlsx --catalog export.csv --brand <brand> --out PO-draft.xlsx
@@ -290,7 +343,10 @@ po-validator Streamlit app (`streamlit run app.py`, then "Order confirmation to 
 in `service.py`, which takes paths and returns bytes. Uploads sit in a temporary folder only while a step runs;
 nothing is written into the repo and nothing talks to Shopify.
 
-1. **Build draft PO** from the OC PDF, the catalog export, a brand, and optionally the linesheet/cart export and
+1. **Build draft PO** from the OC PDF (every file of one order at once: a brand that sends one order as several
+   PDFs, ready-to-wear, bags and shoes, drafts them as one PO with one run of new SKUs; each file is read and gated on
+   its own, and files of another brand or customer, or one confirmation in two files, are refused), the catalog
+   export, a brand, and optionally the linesheet/cart export and
    past season POs. With an API key, a box (off by default) lets AI draft the NEW titles, colour words and colour
    families, and a button under a refused build's errors asks the AI to explain it (see "Agent jobs"). It shows the checks, the red and amber cells grouped by code and column, and the draft to
    download with its shading. A FAIL a reviewer fixes in the sheet (a title already a live handle, two codes on

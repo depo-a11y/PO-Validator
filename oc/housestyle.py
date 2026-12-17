@@ -19,7 +19,7 @@ import collections
 import re
 
 from .cart import style_title
-from .resolve import tidy_colour, worse
+from .resolve import EXPORT, tidy_colour, worse
 from .util import title_colour
 
 HEEL_CODES = (30, 50, 60, 80)
@@ -51,9 +51,11 @@ def title_spelling(brand, stem):
 
 
 def colour_words(brand, name, source, why):
-    """A cart colour description with the brand's colour_spelling map applied, whole words, any case."""
+    """A cart colour description with the brand's colour_spelling map applied, whole words, any case. An order
+    export's colour (oc/orderexport.py) is respelled as a cart's is: 'Noir: Black' for a brand that prints French."""
+    own, source = source, "cart" if source == EXPORT else source
     if source != "cart" or not name:
-        return name, source, why
+        return name, own, why
     fixed, notes = name, []
     for wrong, right in (brand.get("colour_spelling") or {}).items():
         new = re.sub(rf"(?i)(?<!\w){re.escape(str(wrong))}(?!\w)", str(right), fixed)
@@ -61,7 +63,7 @@ def colour_words(brand, name, source, why):
             fixed = new
             notes.append(f"'{wrong}' written '{right}' (brand colour_spelling)")
     if not notes:
-        return name, source, why
+        return name, own, why
     return fixed, worse(source, "rule"), f"{why}; {'; '.join(notes)}"
 
 
@@ -80,7 +82,7 @@ def new_title(brand, R, code, title, source, why):
     if row and row["style_name"] and source == "catalog" and style_title(row["style_name"]).casefold() != stem.casefold():
         why = f"{why}; the cart's Style Name is '{row['style_name']}'"
     if row and row["colour"] and colour and tidy_colour(row["colour"]).casefold() != colour.casefold():
-        notes.append(f"colour words from the cart's '{row['colour']}'")
+        notes.append(f"colour words from {R.whose(row)} '{row['colour']}'")
     if not notes:
         return title, source, why
     return (f"{stem} in {colour}" if colour else stem), worse(source, "rule"), f"{why}; {'; '.join(notes)}"

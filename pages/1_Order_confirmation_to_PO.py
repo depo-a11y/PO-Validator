@@ -49,6 +49,7 @@ adidas, Fear of God, THUG CLUB proforma invoices `thugclub`, a JOOR order print 
 platform `p3m`: Willy Chavarria, Gosha Rubchinskiy, Maison MIHARA YASUHIRO, Amiri, the Palm Angels distributor's \
 order confirmations `sportlux`), `adapter: sheet` with a \
 `sheet:` column mapping if the brand sends its OC as a spreadsheet, else `adapter: ai`, so they are read by AI
+- `adapter: richemont` for Richemont's order confirmations (Alaïa), with `oc_customer`: Marais's Customer Number on them
 - `oc_supplier`: the company name printed on the brand's OCs, for joor the brand contact's email domain (and \
 `oc_label` for an issuer with several labels)
 - `join_key` and `colour_codes`: how the store's manufacture code is built from an OC line"""
@@ -95,6 +96,13 @@ S = st.session_state
 SEASON_HELP = ("Every row of the draft carries this season, re-bought products included: PU-merge moves each re-bought "
                "product to it, and new SKUs take its two digits. Offered: the seasons this catalog's products carry, "
                "as the store writes them, and the two after the newest.")
+EXPORTS_HELP = ("NuORDER's Order Data exports, every file of the season's MAIN and PRE folders. The order confirmation "
+                "stays the authority for codes, sizes, quantities and prices: an export line on no uploaded order "
+                "confirmation is never drafted, and where an export disagrees with it the confirmation's is used. "
+                "What an export gives is amber, with its file and row in the Review sheet.")
+OC_HELP = ("Every file of this order at once, when the brand sends one order as several (Alaïa sends ready-to-wear, "
+           "bags and shoes apart): they are drafted as one PO, with one run of new SKUs. Each file is read and checked "
+           "on its own, and files of another brand or customer, or one confirmation in two files, are refused.")
 NO_SEASONS = ("This catalog export has no season in the store's spelling (S/S 27, F/W 26), so no season can be picked. "
               "Make the export again with the preset.")
 CATALOG_HELP = (f'This morning\'s "{catm.EXPORT_PRESET}" export from Matrixify\'s All Jobs: it runs every night and '
@@ -141,6 +149,8 @@ def upload_id(v):
     None for no file. The season pick is reset when one of these changes."""
     if v is None:
         return None
+    if isinstance(v, list):   # several files: the order confirmation uploader takes every file of one order
+        return tuple(upload_id(x) for x in v) or None
     name, data = v if isinstance(v, tuple) else (v.name, v.getvalue())
     return name, hashlib.md5(data).hexdigest()
 
@@ -343,13 +353,19 @@ with col2:
 st.header("Step 1. Build the draft PO")
 SHEET_TYPES = ["xls", "xlsx", "csv"]
 is_sheet = bool(cfg) and cfg["adapter"] == "sheet"
-oc_up = st.file_uploader("Order confirmation (the brand's spreadsheet: .xls, .xlsx or .csv)" if is_sheet else
-                         "Order confirmation (PDF)", type=SHEET_TYPES if is_sheet else ["pdf"], key="w_oc")
+oc_up = st.file_uploader("Order confirmation (the brand's spreadsheet: .xls, .xlsx or .csv; every file of the order)"
+                         if is_sheet else "Order confirmation (PDF; every file of the order)",
+                         type=SHEET_TYPES if is_sheet else ["pdf"], key="w_oc",
+                         accept_multiple_files=True, help=OC_HELP)
 can_cart = service.cart_supported()
 cart_up = st.file_uploader(
     "Linesheet/cart export (optional, improves titles and colours; with no order confirmation yet, the cart is "
     "the order, UNCONFIRMED)", type=["xlsx"], key="w_cart",
     disabled=not can_cart, help=None if can_cart else "This version cannot read a linesheet yet.")
+export_ups = st.file_uploader(
+    "MAIN and PRE order exports (optional, several at once: the brand's order data .xlsx from its MAIN and PRE "
+    "folders, for the names, gender, Types and colours the order confirmation does not print)", type=["xlsx"],
+    accept_multiple_files=True, key="w_exports", help=EXPORTS_HELP)
 
 # The season of the order: picked on every run, never read from the brand config (Colwyn, 2026-11-16), and only one
 # the store already spells: the seasons the catalog's products carry and the two after the newest. A pick belongs to
@@ -444,21 +460,26 @@ if build:
                 hist_paths = [save(os.path.join(tmp, "history"), safe_name(f.name), f.getvalue())
                               for f in hist_ups or []]
                 po, review, checks = service.draft(
-                    save(tmp, safe_name(oc_up.name) if is_sheet else "oc.pdf", oc_up.getvalue()) if oc_up else None,
+                    [save(tmp, safe_name(f.name) if is_sheet or len(oc_up) > 1 else "oc.pdf", f.getvalue())
+                     for f in oc_up] or None,
                     save(tmp, "catalog.csv", S["catalog"][1]), cfg,
                     cart_path=save(tmp, "cart.xlsx", cart_up.getvalue()) if cart_up else None,
                     history_paths=hist_paths or None, reader="ai" if use_ai else None,
                     prior_path=save(tmp, "prior.xlsx", prior_up.getvalue()) if prior_up and oc_up else None,
-                    ai_titles=ai_titles, ai_describe=ai_describe)
+                    ai_titles=ai_titles, ai_describe=ai_describe,
+                    order_exports=[save(os.path.join(tmp, "exports"), safe_name(f.name), f.getvalue())
+                                   for f in export_ups or []] or None)
             if service.ai_read_sent(checks):
-                S["ai_reads"] = S.get("ai_reads", 0) + 1
+                S["ai_reads"] = S.get("ai_reads", 0) + service.ai_reads(checks)
             if service.titles_ran(checks):
                 S["ai_title_runs"] = S.get("ai_title_runs", 0) + 1
             if service.describe_ran(checks):
                 S["ai_describe_runs"] = S.get("ai_describe_runs", 0) + 1
             S["draft"] = dict(po=po, review=review, checks=checks, file=service.draft_file(cfg, checks),
-                              made_from=f"{(oc_up or cart_up).name} and {S['catalog'][0]}, brand config {cfg['_path']}",
-                              oc_pdf=oc_up.getvalue() if po is None and oc_up and not is_sheet else None,
+                              made_from=f"{', '.join(f.name for f in oc_up) or cart_up.name} and {S['catalog'][0]}, "
+                                        f"brand config {cfg['_path']}",
+                              oc_pdf=(None if len(oc_up) > 1 else oc_up[0].getvalue())   # one PDF to explain
+                              if po is None and oc_up and not is_sheet else None,
                               explain=None, explain_note=None)
         except Exception as e:
             st.error("Something went wrong building the draft. Send Colwyn the message below.")

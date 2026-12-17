@@ -1,7 +1,7 @@
 """The OC steps for a caller with no command line (the Streamlit page), UI-free.
 
     draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, reader=None)
-        -> (po_xlsx_bytes | None, review_df, checks)
+        -> (po_xlsx_bytes | None, review_df, checks); oc_path may be a list of the files of one order
     finalize(po_path, catalog_path, brand_cfg, when=None, vendors=None) -> (zip_bytes | None, checks, gate_errors_df)
 
 Same steps as `python -m oc draft` and `python -m oc finalize`. Inputs are paths;
@@ -95,7 +95,8 @@ LAYOUTS = {"otb": "the OTB layout (Maison Margiela, MM6)", "admilano": "the AD M
            "p3m": "the \"#3xxxxxx\" ordering-platform layout (Willy Chavarria, Gosha Rubchinskiy, Maison MIHARA "
                   "YASUHIRO, Amiri)",
            "sportlux": "the Sportlux layout (Palm Angels)",
-           "stoneisland": "the Sportswear Company S.p.A. layouts (Stone Island OC PDF and order export)"}
+           "stoneisland": "the Sportswear Company S.p.A. layouts (Stone Island OC PDF and order export)",
+           "richemont": "the Richemont order confirmation (Azzedine Alaïa)"}
 
 
 def fixed_reader_row(name):
@@ -206,6 +207,78 @@ def read_oc(oc_path, brand_cfg, reader=None, ai_factory=None):
     extra = [_check(name, "WARN", detail) for name, detail in (warn(docs) if warn else [])]
     return docs, [row] + source_rows(brand_cfg) + identity_unchecked(docs, brand_cfg) + recomputed_rows(docs) \
         + note_rows(docs) + extra, None
+
+
+FILES_CHECK = "Order confirmation files drafted as one order"
+# A field of a confirmation that two files of one order print alike, and the brand config key that, when set, already
+# checks it on every file (identity_problems; richemont's reader checks oc_customer).
+SAME_ON_EVERY_FILE = (("issuer", "issuer", "oc_supplier"), ("label", "label", "oc_label"),
+                      ("customer_number", "Customer Number", "oc_customer"), ("customer", "customer", "oc_customer"))
+
+
+def read_ocs(oc_paths, brand_cfg, reader=None, ai_factory=None):
+    """Several files of one order (Alaïa sends a season as three PDFs: ready-to-wear, bags, shoes) as one list of
+    docs. -> (docs | None, checks). Each file is read by read_oc, with its own reader, gates, totals and identity
+    checks, and each row it gives names the file, but the reader row: one per AI read (each is paid for), one for a
+    built-in reader. docs None, with a FILES_CHECK FAIL saying why, when a file is refused, when two files differ on a
+    field the brand config does not check (SAME_ON_EVERY_FILE: another brand or customer), or when one confirmation is
+    in two files (its units would count twice). A config on hold: nothing is read."""
+    held = brandm.hold_row(brand_cfg)
+    if held:
+        return None, [held]
+    docs, checks, refused, files = [], [], [], []
+    for path in oc_paths:
+        name = os.path.basename(path)
+        ds, rows, _ = read_oc(path, brand_cfg, reader, ai_factory)
+        for c in rows:
+            c = c if c["Check"] == READER_CHECK else dict(c, Detail=f"{name}: {c['Detail']}")
+            if not (c["Check"] == READER_CHECK and c["Result"] == "INFO" and c in checks):
+                checks.append(c)
+        if ds is None:
+            refused.append(name)
+        else:
+            files.append((name, ds))
+            docs += ds
+    read = "; ".join(f"{name} ({', '.join(str(d['doc']) for d in ds)})" for name, ds in files)
+    if refused:
+        return None, checks + [_check(FILES_CHECK, "FAIL", f"{_and(refused)} refused (the checks naming "
+                                      f"{'it' if len(refused) == 1 else 'them'} say why), so nothing was drafted"
+                                      + (f"; read: {read}" if read else ""))]
+    wrong = []
+    for key, what, pinned in SAME_ON_EVERY_FILE:
+        printed = [(name, {str(d[key]) for d in ds if _identity(d.get(key))}) for name, ds in files]
+        sets = [{_identity(v) for v in vs} for _, vs in printed if vs]
+        if not _listed(brand_cfg.get(pinned)) and any(not a & b for i, a in enumerate(sets) for b in sets[i + 1:]):
+            wrong.append(f"{what} " + "; ".join(f"{' and '.join(sorted(vs))} on {name}" for name, vs in printed if vs))
+    where = collections.defaultdict(list)
+    for name, ds in files:
+        for d in ds:
+            where[str(d["doc"])].append(name)
+    twice = {doc: names for doc, names in where.items() if len(names) > 1}
+    if wrong:
+        return None, checks + [_check(FILES_CHECK, "FAIL", "the files are not one brand's order to one customer: "
+                                      + "; ".join(wrong) + ". Draft each brand's confirmations on their own, with "
+                                      "that brand picked")]
+    if twice:
+        return None, checks + [_check(FILES_CHECK, "FAIL", "; ".join(
+            f"confirmation {doc} is in {_and(names)}" for doc, names in twice.items())
+            + ": its units would count twice. Upload each confirmation once, the latest if it was sent again")]
+    return docs, checks + [_check(FILES_CHECK, "INFO", f"{len(files)} files, {len(docs)} confirmations: {read}. "
+                                  "Drafted together: one SKU sequence and one set of checks")]
+
+
+def _identity(v):
+    return re.sub(r"[\W_]+", "", str(v or "")).casefold()
+
+
+def _and(names):
+    return ", ".join(names[:-1]) + f" and {names[-1]}" if len(names) > 1 else names[0]
+
+
+def ai_reads(checks):
+    """The AI reads a draft's checks show were sent: one per file read by AI (each paid for, refused or not), each
+    a row ai_read_sent counts."""
+    return sum(1 for c in checks if ai_read_sent([c]))
 
 
 def _parse(reader_mod, oc_path, brand_cfg):
@@ -535,15 +608,20 @@ def explain_finalize(po_path, checks, brand_cfg, ai_factory=None):
 
 # ---- step 1 --------------------------------------------------------------------
 def draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, reader=None, ai_factory=None,
-          prior_path=None, ai_titles=False, ai_describe=False):
+          prior_path=None, ai_titles=False, ai_describe=False, order_exports=None):
     """OC + catalog (+ linesheet, + past POs) -> (draft PO xlsx bytes | None, Review DataFrame, checks).
 
     oc_path None with a cart_path drafts from the selling-session cart before the OC exists (oc/cartorder.py:
-    UNCONFIRMED). prior_path, a PO drafted before (from the cart), adds a Changes sheet: what the OC changed.
+    UNCONFIRMED). oc_path a list of several files of one order (read_ocs) drafts them as one PO; a list of one is
+    that path. prior_path, a PO drafted before (from the cart), adds a Changes sheet: what the OC changed.
     `ai_titles` lets AI redraft NEW titles, colour words and colour family (oc/agent/titles.py); it does nothing
     when the app has no API key. `ai_describe` lets AI add prose to the house descriptions the tool drafts
-    (oc/agent/describe.py), likewise."""
+    (oc/agent/describe.py), likewise. `order_exports`, a list of the brand's MAIN and PRE order export files
+    (oc/orderexport.py), give the product facts the OC does not print; one that cannot be read or fails its Summary
+    gate stops the draft."""
     from . import draft as draftm
+    if isinstance(oc_path, (list, tuple)):   # one file drafts exactly as its path alone; several as one order
+        oc_path = (oc_path[0] if len(oc_path) == 1 else list(oc_path)) if oc_path else None
     empty = pd.DataFrame()
     core = _core()
     try:
@@ -568,6 +646,8 @@ def draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, 
         from . import cartorder
         docs, rchecks, cart = cartorder.read_order(cart_path, brand_cfg) if cart_path else \
             (None, [_check(READER_CHECK, "FAIL", "no order confirmation and no cart to draft from")], None)
+    elif isinstance(oc_path, list):
+        docs, rchecks = read_ocs(oc_path, brand_cfg, reader, ai_factory)
     else:
         docs, rchecks, _ = read_oc(oc_path, brand_cfg, reader, ai_factory)
     pre += rchecks
@@ -584,6 +664,13 @@ def draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, 
             cart = cartm.load(cart_path)
         except cartm.CartError as e:
             return None, empty, pre + [_check("Linesheet/cart export can be read", "FAIL", str(e))]
+    exports = None
+    if order_exports:
+        from . import orderexport
+        exports, echecks = orderexport.load(order_exports, brand_cfg)
+        pre += echecks
+        if exports is None:
+            return None, empty, pre
     tags = core.load_tag_lookup(str(REPO / "expected_tags.xlsx"))
     from . import cartorder
     prior = cartorder.read_prior(prior_path) if prior_path else None
@@ -602,11 +689,11 @@ def draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, 
         def describer(pending, R):
             return describe.run(pending, R, factory=ai_factory)
     rows, review, checks, fills = draftm.build(docs, brand_cfg, cat, hist, tags, cart=cart, titler=titler,
-                                               describer=describer,
+                                               describer=describer, exports=exports,
                                                prior_prices=prior["typed"] if prior else None)
     extra = None
     if prior:
-        extra, check = cartorder.prior_sheet(prior, docs, brand_cfg)
+        extra, check = cartorder.prior_sheet(prior, docs, brand_cfg, cat)
         checks.append(check)
     checks = pre + checks
     header, rows, review, fills = cartorder.as_written(docs, poxlsx.PO_HEADER, rows, review, fills)

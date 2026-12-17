@@ -42,6 +42,8 @@ COLOUR = {"OC": GREEN, AI_OC: AMBER, AI_NEW_SIZE: RED, NEEDED: RED, "catalog": G
 RANK = {GREEN: 0, AMBER: 1, RED: 2}
 TOOL_DRAFT = "tool draft, check"   # a NEW product's house description drafted from order-time facts (oc/describe.py)
 COLOUR[TOOL_DRAFT] = AMBER
+EXPORT = "order export"   # a product fact read from the brand's MAIN or PRE order export (oc/orderexport.py): amber
+COLOUR[EXPORT] = AMBER
 
 
 def worse(a, b):
@@ -90,7 +92,7 @@ def vote_key(brand):
 
 
 class Resolver:
-    def __init__(self, brand, catalog, history, tag_lookup, oc_lines=None, cart=None):
+    def __init__(self, brand, catalog, history, tag_lookup, oc_lines=None, cart=None, exports=None):
         self.b = brand
         self.cur = cost_currency(brand)
         self.cat = catalog
@@ -102,8 +104,13 @@ class Resolver:
         for l in oc_lines or []:
             if l["code"]:                  # a flagged line with its code left blank names no product
                 self.oc[l["code"]] = l
+        # a NEW line under a code the OC does not print (draft.join_alt: export_styles) -> the code it prints
+        self.printed = {l["code"]: l["printed_code"] for l in oc_lines or [] if l.get("printed_code")
+                        and catalog.match(l["code"], brand.get("match_ignore") or "")[0] is None}
         self.cart = cart or {}
         self._cart_rows = self.cart.get("rows", {})
+        if exports:   # order export rows (oc/orderexport.py) are read as cart rows; the cart's own row first
+            self._cart_rows = {**exports["rows"], **self._cart_rows}
         self._next_sku = {}                # prefix -> the next number to try
         self.used_skus = set()
         self.prefixes = collections.Counter()   # (prefix, gender) -> new SKUs drafted, for the draft's check
@@ -160,11 +167,22 @@ class Resolver:
     # ---- cart ---------------------------------------------------------------
     def cart_row(self, code):
         """The cart row for this exact style+fabric+colour, or None. Never matched on
-        the colour code alone (fabric-scoped colour codes)."""
+        the colour code alone (fabric-scoped colour codes). A NEW line under the store's spelling of a style its OC
+        misprints finds its row by the code the OC prints, as an order export keys it (orderexport.read)."""
+        if code in self.printed and norm_code(code) not in self._cart_rows:
+            return self._cart_rows.get(norm_code(self.printed[code]))
         return self._cart_rows.get(norm_code(code))
 
     def cart_why(self, row, what):
-        return f"{self.cart['label']} row {row['row']}: {what}"
+        return f"{row.get('where') or self.cart['label'] + ' row ' + str(row['row'])}: {what}"
+
+    def src(self, row):
+        """The source of a value a linesheet row gave: "cart", or EXPORT for a row of an order export."""
+        return row.get("source") or "cart"
+
+    def whose(self, row):
+        """"the cart's", or the order export's file name with "'s"."""
+        return f"{row['label']}'s" if row.get("source") == EXPORT else "the cart's"
 
     def gender_of(self, code, oc_gender):
         """OC gender, else the cart's (Female/Male); Unisex and blank stay None."""
@@ -248,7 +266,7 @@ class Resolver:
             if v and how == "same fabric+colour" and v.casefold() == name.casefold():
                 return v, "catalog", (f"{how} {colour} titled '{v}' on {share(n, tot, blank)}; "
                                       + self.cart_why(row, "Color Description agrees"))
-            return name, "cart", self.cart_why(row, f"Color Description '{row['colour']}'") + (
+            return name, self.src(row), self.cart_why(row, f"Color Description '{row['colour']}'") + (
                 f"; {refused}" if refused else "")
         if v:
             return v, "catalog", f"{how} {colour} titled '{v}' on {share(n, tot, blank)}"
@@ -283,7 +301,7 @@ class Resolver:
                 self.cart_why(row, f"colour '{colour_name}' agrees")
         if row is not None and fam:
             other = f"; other fabrics' {colour} is {v} in the catalog" if v and v != fam else ""
-            return fam, "cart", self.cart_why(row, f"colour '{colour_name}' matches the {fam} keyword list{other}") \
+            return fam, self.src(row), self.cart_why(row, f"colour '{colour_name}' matches the {fam} keyword list{other}") \
                 + note
         if v:
             return v, "catalog", f"{how} {colour} is {v} on {share(n, tot, blank)}"
@@ -368,12 +386,25 @@ class Resolver:
         if row and row["subcategory"]:
             t, rest = self._table_type(self.b.get("subcategory_types", {}).get(row["subcategory"].upper()), g)
             if t:
-                return t, "cart", self.cart_why(row, f"Subcategory '{row['subcategory']}' -> {rest} "
+                return t, self.src(row), self.cart_why(row, f"Subcategory '{row['subcategory']}' -> {rest} "
                                                      f"(brand subcategory_types, gender {g})")
             t, rest, cls = self._subcategory_as_class(row["subcategory"], g)
             if t:
-                return t, "cart", self.cart_why(row, f"Subcategory '{row['subcategory']}' read as product class "
+                return t, self.src(row), self.cart_why(row, f"Subcategory '{row['subcategory']}' read as product class "
                                                      f"'{cls}' -> {rest} (brand product_class_types, gender {g})")
+        if row and row.get("category"):   # an order export's Category ('BALLERINAS'), after its Subcategory
+            t, rest = self._table_type(self.b.get("subcategory_types", {}).get(row["category"].upper()), g)
+            if t:
+                return t, self.src(row), self.cart_why(row, f"Category '{row['category']}' -> {rest} "
+                                                            f"(brand subcategory_types, gender {g})")
+            t, rest, cls = self._subcategory_as_class(row["category"], g)
+            if t:
+                return t, self.src(row), self.cart_why(row, f"Category '{row['category']}' read as product class "
+                                                            f"'{cls}' -> {rest} (brand product_class_types, gender {g})")
+        if row and row.get("source") == EXPORT:
+            return "", "guess", (f"no Type for product class '{product_class}', Subcategory '{row['subcategory']}' or "
+                                 f"Category '{row['category']}' ({row['where']}): add one to the brand's "
+                                 "subcategory_types")
         return "", "guess", f"no Type for product class '{product_class}'" + \
             (f" or cart subcategory '{row['subcategory']}'" if row and row["subcategory"] else "")
 
@@ -385,7 +416,7 @@ class Resolver:
         g = gender or self.b["default_gender"]
         alt = self._table_type(self.b.get("subcategory_types", {}).get(row["subcategory"].upper()), g)[0] \
             or self._subcategory_as_class(row["subcategory"], g)[0]
-        return f"; the cart's Subcategory '{row['subcategory']}' says {alt}: check which" if alt and alt != t else ""
+        return f"; {self.whose(row)} Subcategory '{row['subcategory']}' says {alt}: check which" if alt and alt != t else ""
 
     def _subcategory_as_class(self, subcategory, gender):
         """A cart Subcategory looked up as an OC product class, as printed and then singular: OTB's carts print
@@ -408,7 +439,13 @@ class Resolver:
 
     # ---- title --------------------------------------------------------------
     def title(self, code, product_class, colour_name):
+        """(title, source, why) of a NEW product: the stem of a live product of the same style and fabric, else the
+        Name of the order export row it joins (export_name), else a same-style product's stem, else the cart's Style
+        Name when it is the product class, else the product class the OC prints, title-cased (red)."""
         for level, label in (("fabric", "same style+fabric"), ("style", "same style")):
+            named = self.export_name(code, colour_name) if level == "style" else None
+            if named:
+                return named
             stems = collections.Counter()
             first = {}
             for p in self.siblings(code, level, product_class):
@@ -426,10 +463,20 @@ class Resolver:
                 return f"{stem} in {colour_name}", "catalog", f"{label}: stem of '{first[stem]['title']}'"
         row = self.cart_row(code)
         if row and row["style_name"] and product_class == row["style_name"]:
-            return f"{style_title(row['style_name'])} in {colour_name}", "cart", \
+            return f"{style_title(row['style_name'])} in {colour_name}", self.src(row), \
                 self.cart_why(row, f"Style Name '{row['style_name']}' in house style")
         stem = " ".join(w.capitalize() for w in re.split(r"\s+", (product_class or "").strip()) if w)
         return f"{stem} in {colour_name}", "guess", f"product class '{product_class}' title-cased"
+
+    def export_name(self, code, colour_name):
+        """(title, EXPORT, why) from the Name of the order export row this NEW line joins, in house style, or None.
+        It comes before a same-style product of another fabric, which is another product, and before anything the OC
+        prints: a Richemont OC prints the material where the product class goes ('SHINY GOATSKIN')."""
+        row = self.cart_row(code)
+        if row is None or row.get("source") != EXPORT or not row["style_name"]:
+            return None
+        return f"{style_title(row['style_name'])} in {colour_name}", EXPORT, self.cart_why(
+            row, f"Name '{row['style_name']}' in house style, Season {row.get('season_raw') or '(blank)'}")
 
     # ---- sizes --------------------------------------------------------------
     def size_run(self, code, ordered, ptype):
@@ -455,7 +502,7 @@ class Resolver:
             return sort_sizes(r), "catalog", f"most common live {ptype} run holding the ordered sizes ({n} products)"
         row = self.cart_row(code)
         if row and row["available_sizes"] and ordered <= set(row["available_sizes"]):
-            return sort_sizes(row["available_sizes"]), "cart", self.cart_why(row, "Available Sizes (no run found)")
+            return sort_sizes(row["available_sizes"]), self.src(row), self.cart_why(row, "Available Sizes (no run found)")
         return sort_sizes(ordered), "OC", "ordered sizes only (no run found)"
 
     # ---- price --------------------------------------------------------------
@@ -473,7 +520,8 @@ class Resolver:
             offers.append(("OC", line["rrp"], line.get("rrp_currency"), where))
         row = self.cart_row(code)
         if row and row.get("rrp"):
-            offers.append(("cart", row["rrp"], row.get("rrp_currency"), self.cart_why(row, "Sugg. Retail")))
+            offers.append((self.src(row), row["rrp"], row.get("rrp_currency"),
+                           self.cart_why(row, row.get("rrp_label") or "Sugg. Retail")))
         for src, value, cur, where in offers:
             if iso_currency(cur) == "AUD":
                 return value, src, f"brand RRP A${value:g} ({where})"
@@ -526,7 +574,7 @@ class Resolver:
                                                                   "(markup, not text); not used, retype it")
         if sib and " ".join(html.unescape(sib[0]).split()).casefold() == " ".join(value.split()).casefold():
             return sib[0], "catalog", f"{sib[1]}; " + self.cart_why(row, f"{what} agrees")
-        return value, "cart", self.cart_why(row, what) + (f"; {sib[1]} says '{sib[0]}'" if sib else "")
+        return value, self.src(row), self.cart_why(row, what) + (f"; {sib[1]} says '{sib[0]}'" if sib else "")
 
     # ---- SKU ----------------------------------------------------------------
     def next_sku(self, gender=None):

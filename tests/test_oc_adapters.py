@@ -1,5 +1,5 @@
 """Fixed-layout OC adapters: AD Milano, adidas AG, Fear of God, THUG CLUB Corp. (tests/test_oc_thugclub.py has its own),
-the JOOR order print, the "#3xxxxxx" ordering platform (p3m).
+the JOOR order print, the "#3xxxxxx" ordering platform (p3m), Richemont (tests/test_oc_richemont.py has its own).
 
 Synthetic PDFs (tests/oc_synth.py) always. Real PDFs only when OC_FIXED_PDF_DIR
 points at a local folder of them, because order data is never committed to this
@@ -13,10 +13,11 @@ import pytest
 
 import oc_synth
 import oc_synth_p3m
+import oc_synth_richemont
 import si_synth
 import thug_synth
 from oc import service
-from oc.adapters import admilano, adidas, fog, joor, otb, p3m, sportlux, stoneisland, thugclub
+from oc.adapters import admilano, adidas, fog, joor, otb, p3m, richemont, sportlux, stoneisland, thugclub
 from oc.brand import code_for
 from oc.util import join_key
 from test_oc_sportlux import ss26_pdf
@@ -28,7 +29,8 @@ ADAPTERS = {"admilano": (admilano, oc_synth.admilano_pdf),
             "joor": (joor, oc_synth.joor_pdf),
             "p3m": (p3m, oc_synth_p3m.grid_pdf),
             "sportlux": (sportlux, ss26_pdf),
-            "stoneisland": (stoneisland, si_synth.si_pdf)}
+            "stoneisland": (stoneisland, si_synth.si_pdf),
+            "richemont": (richemont, oc_synth_richemont.richemont_pdf)}
 
 
 @pytest.fixture(scope="module")
@@ -83,7 +85,8 @@ def test_service_names_each_adapter(name):
                                        ("joor", (2, 8, 21, 1679.37)),
                                        ("p3m", (1, 6, 33, 2425.0)),
                                        ("sportlux", (1, 5, 18, 5457.06)),
-                                       ("stoneisland", (1, 5, 17, 6490.0))])
+                                       ("stoneisland", (1, 5, 17, 6490.0)),
+                                       ("richemont", (1, 5, 11, 6352.89))])
 def test_synthetic_reproduces_printed_totals(pdfs, name, want):
     mod = ADAPTERS[name][0]
     t = mod.totals(mod.parse_checked(pdfs[name]))
@@ -330,7 +333,8 @@ GLOBS = {"admilano": "OC *.pdf", "adidas": "OrderConfirmation_*.pdf", "fog": "SO
          "thugclub": "*_OC_*TC*.pdf",
          "joor": "JOOR *.pdf",   # JOOR prints carry no common file name: copy them in as "JOOR <anything>.pdf"
          "p3m": "P3M_*.pdf",   # p3m files keep no one name on Drive: the real-PDF folder gives each a P3M_ prefix
-         "sportlux": "D-SO-*.pdf"}
+         "sportlux": "D-SO-*.pdf",
+         "richemont": "RICH_*.pdf"}   # Richemont's file names vary: the real-PDF folder gives each a RICH_ prefix
 
 
 @pytest.mark.skipif(not REAL, reason="set OC_FIXED_PDF_DIR to a local folder of real order-confirmation PDFs")

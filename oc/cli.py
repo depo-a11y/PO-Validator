@@ -151,7 +151,7 @@ def cmd_draft(args):
                                               prior_prices=prior["typed"] if prior else None)
     extra = None
     if prior:
-        extra, check = cartorder.prior_sheet(prior, docs, b)
+        extra, check = cartorder.prior_sheet(prior, docs, b, cat)
         checks.append(check)
     _print_checks(checks)   # the reader's checks were printed as it read
     checks = rchecks + checks

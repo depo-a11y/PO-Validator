@@ -15,11 +15,13 @@ from .brand import code_or_none, flag_reason, is_placeholder, norm_colour
 from .catalog import TWIN, vendor_key
 from . import cartorder, housestyle
 from . import describe
+from . import orderexport
 from .poxlsx import PO_HEADER, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, FLAG_COL, OC_LINE, review_row, \
     col_letter
 from .resolve import Resolver, COLOUR, AMBER, GREEN, AI_OC, AI_NEW_SIZE, OFF_RUN, UNKNOWN_SIZE, NO_RRP, split_code, worse
 
 PRICE_CHECK = "Every NEW row has a retail price"
+SPELLED_CHECK = "NEW codes in the store's spelling of a style the OC misprints (export_styles)"
 from .util import norm_code, norm_size, sort_sizes, size_key, size_system, fmt_money, cost_currency, slug, store_sizes, \
     size_clashes, one_name_per_size, size_alias, title_colour
 from .brand import GENDERS, prefix_mark, season_order
@@ -103,11 +105,15 @@ def oc_lines(docs, brand=None):
         for l in d["lines"]:
             code = code_or_none(brand, l["style"], l["fabric"], l["colour"])
             alt = (brand or {}).get("join_key_alt")
-            code_alt = code_or_none(brand, l["style"], l["fabric"], l["colour"], alt, l.get("style_alt")) if alt else None
+            style_alt = l.get("style_alt") or ((brand or {}).get("export_styles") or {}).get(norm_code(l["style"] or ""))
+            code_alt = code_or_none(brand, l["style"], l["fabric"], l["colour"], alt, style_alt) if alt else None
+            spelled = code_or_none(brand, style_alt, l["fabric"], l["colour"]) if style_alt and not l.get("style_alt") \
+                else None   # the join_key over the style export_styles names: the store's spelling of a misprint
             sizes = {}
             for s, q in l["sizes"].items():
                 sizes[norm_size(s)] = sizes.get(norm_size(s), 0) + q
-            row = dict(l, code=code or "", code_alt=code_alt, doc=d["doc"], collection=d["collection"],
+            row = dict(l, code=code or "", code_alt=code_alt, export_code=code_alt if spelled and spelled == code_alt
+                       else None, doc=d["doc"], collection=d["collection"],
                        gender=l.get("gender") or d.get("gender"), sizes_norm=sizes, gender_from=_gender_from(l, d))
             if row.get("hs_code") is not None and not isinstance(row["hs_code"], dict):   # one per line (thugclub,
                 row["hs_code"] = {s: row["hs_code"] for s in l["sizes"]}                  # admilano): every size's
@@ -258,7 +264,12 @@ def _scale(l, brand):
 def join_alt(lines, catalog, ignore=""):
     """join_key_alt, tried only for a line whose join_key finds no live product (never when it finds one, or two):
     the line takes the alternative code when that finds a live product, or two (so the ambiguity FAILs). The swaps,
-    as 'code -> alternative' texts. `ignore` is the brand's match_ignore, as for the join_key."""
+    as 'code -> alternative' texts. `ignore` is the brand's match_ignore, as for the join_key.
+
+    A line that finds no live product under either code still takes the alternative when it is the line's
+    export_code (oc_lines: the brand's export_styles spells the style the OC misprints, and join_key_alt makes the
+    join_key's code from it): the NEW product is created under the store's spelling, which follows the brand's order
+    export. It is not a swap, so it is not in the texts; its `printed_code`, as a swap's, keys every check by it."""
     out = []
     for l in lines:
         alt = l.get("code_alt")
@@ -270,7 +281,10 @@ def join_alt(lines, catalog, ignore=""):
         product, note, _ = catalog.match(alt, ignore)
         if product is not None or note.startswith("AMBIGUOUS"):
             out.append(f"{l['code']} -> {alt}")
+            l["printed_code"] = l["code"]   # the OC's own, for the MERGE row's Why
             l["code"] = alt
+        elif alt == l.get("export_code"):   # NEW, under the store's spelling of the style the OC misprints
+            l["printed_code"], l["code"] = l["code"], alt
     return out
 
 
@@ -317,7 +331,30 @@ def _src(l):
     return " + ".join(l.get("sources") or [f"{l['doc']} line {l['line_no']}"])
 
 
-def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=None, titler=None, describer=None):
+def _new_code(l, brand):
+    """(source, why) of a NEW row's code: the OC's, green; amber when it is the store's spelling of a style the OC
+    misprints (join_alt), with the code the OC prints."""
+    why = f"{_src(l)} ({l['product_class']})"
+    if not l.get("printed_code"):
+        return "OC", why
+    return "rule", (f"{why}; the OC prints {l['printed_code']}, and no live product has either code: the brand's "
+                    f"export_styles and join_key_alt {brand['join_key_alt']!r} give {l['code']}, the style as its "
+                    "order exports print it")
+
+
+def _code_why(l, brand, code, live):
+    """How a MERGE row's live code came from the code the OC prints: join_key_alt (join_alt), then match_ignore."""
+    printed = l.get("printed_code") or code
+    why = "" if printed == code else \
+        f"; the OC prints {printed}, the brand's join_key_alt {brand['join_key_alt']!r} gives {code}"
+    if live != code:
+        why += ("" if printed != code else f"; the OC prints {code}") + \
+            f", this live code once {brand['match_ignore']!r} is left out"
+    return why
+
+
+def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=None, titler=None, describer=None,
+          exports=None):
     """`titler(pending, R) -> checks` (oc/agent/titles.run) may redraft NEW titles, colour words and colour family
     after they are resolved and before the title de-dupe, so its values meet the same de-dupe, prefix, handle,
     live-title and title checks. None leaves the draft exactly as the resolvers make it.
@@ -326,14 +363,18 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
     final title, Type and order-time facts) is drafted beside it, as one Review row per product with Column
     'Description', which the workbook writes as the Descriptions sheet and finalize turns into the separate
     description import (Colwyn, 2026-11-16, option B). `describer(pending, R) -> checks` (oc/agent/describe.run) may add
-    AI prose to it."""
+    AI prose to it.
+
+    `exports` (oc.orderexport.load) are the brand's MAIN and PRE order exports, read as cart rows for the facts the OC
+    does not print; their checks and Review rows are made before any line takes a live code."""
     lines = oc_lines(docs, brand)
     swapped = join_alt(lines, catalog, brand.get("match_ignore") or "")
     place_unmapped(lines, brand, catalog)
     lines, merged = merge_repeats(lines)
     dup = [c for c, n in collections.Counter(l["code"] for l in lines if not l.get("flag")).items() if n > 1]
-    R = Resolver(brand, catalog, history, tag_lookup, lines, cart)   # a flagged line is an OC product too (title hold-out)
+    R = Resolver(brand, catalog, history, tag_lookup, lines, cart, exports)   # a flagged line is an OC product too
     rows, cells, checks = [], [], []
+    export_checks, export_review = orderexport.joined(lines, exports, brand) if exports else ([], [])
     cur = {}
 
     def cell(row, key, value, source, detail):
@@ -376,12 +417,14 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
                                                       "by it, so the code a person writes here meets its quantities")
             flag_rows.add(len(rows))
             rows.append(row)
+    spelled = []   # NEW lines under the store's spelling of a misprinted style (join_alt, export_code)
     if merged:
         checks.append(dict(Check="One product per code: lines of one code at one price merged", Result="INFO",
                            Detail="; ".join(merged)))
     if swapped:
         checks.append(dict(Check="Joined by join_key_alt (join_key finds no live product)", Result="INFO",
                            Detail="; ".join(swapped)))
+    checks += export_checks
     for l in lines:
         cur["line"], cur["twin"] = l, None
         if l.get("flag"):
@@ -464,9 +507,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
                 cell(row, "Variant Compare At Price", price, "rule", "compare-at = price on a buy sheet")
                 _money_cells(cell, row, R, brand, eur, l["sizes_norm"].get(size, 0))
                 cell(row, CODE, product["code"], "OC" if product["code"] == code else "catalog",
-                     _src(l) + ("" if product["code"] == code else
-                                                         f"; the OC prints {code}, this live code once "
-                                                         f"{brand['match_ignore']!r} is left out"))
+                     _src(l) + _code_why(l, brand, code, product["code"]))
                 cell(row, SEASON, brand["season"], "rule", MERGE_SEASON)
                 cell(row, MADE_IN, made, made_src, made_why)
                 cell(row, NEW_SALE, product["new_sale"] or brand["new_sale"], "catalog", "live new_sale")
@@ -474,6 +515,8 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             continue
 
         # ---- NEW: resolve now, emit after titles are de-duplicated -------------
+        if l.get("printed_code"):
+            spelled.append(f"{l['printed_code']} -> {code}")
         cname, cn_src, cn_why = housestyle.colour_words(
             brand, *R.colour_name(code, l.get("colour_name") if brand.get("colour_name_from_oc") else None))
         gender, pclass = R.gender_of(code, l["gender"]), R.product_class_of(code, l["product_class"])
@@ -493,6 +536,10 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             price=cartorder.with_prior_price(R.retail(code, l), code, prior_prices), made=R.made_in(code),
             comp=R.composition(code), pclass=pclass, name=name, colour=(cname, cn_src, cn_why)))
 
+    if spelled:
+        checks.append(dict(Check=SPELLED_CHECK, Result="INFO", Detail="; ".join(spelled) + (
+            ": no live product has either code, so each NEW product is created under the store's spelling, the style "
+            "the brand's order exports print (export_styles), not the OC's")))
     if titler is not None and pending:
         checks += titler(pending, R)
     _lead_style_numbers(pending, brand)
@@ -546,7 +593,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
             else:
                 cell(row, "Variant Compare At Price", compare, "rule", "compare-at = price at creation (a formula)")
             _money_cells(cell, row, R, brand, eur, l["sizes_norm"].get(size, 0))
-            cell(row, CODE, code, "OC", f"{_src(l)} ({l['product_class']})")
+            cell(row, CODE, code, *_new_code(l, brand))
             cell(row, SEASON, brand["season"], "rule", PICKED)
             cell(row, MADE_IN, made, made_src, made_why)
             cell(row, NEW_SALE, brand["new_sale"], "rule", "new stock is created NEW")
@@ -603,6 +650,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
     review = [review_row(i + 2, rows[i].get(CODE), rows[i].get("Option2 Value"), k, v, s, w)
               for i, k, v, s, w in cells]
     review += describe.review_rows(pending)   # after every PO cell's row: one per NEW product, its own place
+    review += export_review
     fills = {(i, k): COLOUR.get(s, "red") for i, k, v, s, w in cells}
     fills.update({(i, k): AMBER for i in flag_rows for k in PO_HEADER if k})   # a FLAG row is amber end to end
     return rows, review, checks, fills

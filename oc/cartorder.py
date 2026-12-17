@@ -395,10 +395,18 @@ def with_prior_price(resolved, code, typed):
     return resolved
 
 
-def prior_sheet(prior, docs, brand_cfg):
-    """({"Changes": rows}, check) for a draft from the OC built with a prior PO."""
-    from .draft import oc_lines
-    changed, check = changes(prior["rows"], oc_lines(docs, brand_cfg), cost_currency(brand_cfg),
+def prior_sheet(prior, docs, brand_cfg, catalog):
+    """({"Changes": rows}, check) for a draft from the OC built with a prior PO. Each OC line is keyed by the code the
+    draft writes for it, as complete keys it: join_key_alt's code where join_key finds no live product, then the live
+    code match_ignore finds."""
+    from .draft import join_alt, oc_lines
+    lines = oc_lines(docs, brand_cfg)
+    join_alt(lines, catalog, brand_cfg.get("match_ignore") or "")
+    for l in lines:
+        product = catalog.match(l["code"], brand_cfg.get("match_ignore") or "")[0]
+        if product is not None:
+            l["code"] = product["code"]
+    changed, check = changes(prior["rows"], lines, cost_currency(brand_cfg),
                              f"prior PO ({prior['name']})", size_map=brand_cfg.get("size_map"))
     return {"Changes": changed}, check
 

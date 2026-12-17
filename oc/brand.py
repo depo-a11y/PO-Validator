@@ -30,7 +30,10 @@ need `oc_label` (otb's is the collection's first word: MM or MM6; thugclub's is 
 a collaboration such as TC x AI); for admilano and ai the check runs when the key is set.
 joor needs `oc_supplier`, the email domain of the brand
 contact JOOR prints (the brand itself is a logo; joor reads no label). p3m (the "#3xxxxxx" ordering platform)
-needs `oc_supplier`: its documents print the selling company and no separate label. `oc_style_prefix` (any
+needs `oc_supplier`: its documents print the selling company and no separate label. richemont needs
+`oc_supplier` (its Finance contact's email domain), `oc_label` (the maison printed before ORDER CONFIRMATION) and
+`oc_customer` (Marais's Customer Number on them, in quotes): another retailer's has the same issuer and label.
+`oc_style_prefix` (any
 reader, checked when set): every OC line's style must start with one of them, so a brand sold
 through an agency, whose issuer it shares with the agency's other brands, accepts only its own.
 
@@ -39,7 +42,7 @@ Margiela/MM6, `admilano` AD Milano, `adidas` adidas AG, `fog` Fear of God, `thug
 Corp. proforma invoices, `joor` the JOOR order print of any brand, `p3m` the "#3xxxxxx"
 ordering platform: Willy Chavarria, Gosha Rubchinskiy, Maison MIHARA YASUHIRO, Amiri, `sportlux` the Palm
 Angels distributor's order confirmations, `stoneisland` Sportswear Company S.p.A.'s Stone Island order
-confirmations, and its ERP order export .xlsx), `sheet` (an OC sent
+confirmations, and its ERP order export .xlsx, `richemont` Richemont's maisons: Azzedine Alaïa), `sheet` (an OC sent
 as a spreadsheet, read by the config's `sheet:` column mapping; oc/adapters/sheet.py) or `ai` (any
 layout, read by Claude; oc/adapters/ai.py). An `ai` brand must name `oc_supplier`
 (the company printed as the issuer on its OCs) and `join_key`; a `sheet` brand `join_key` and `sheet:`.
@@ -65,6 +68,10 @@ OC's. Two live codes that become equal stop the draft, naming both. Letters and 
 
 `join_key_alt` (off unless set) is a second template, tried only for a line whose join_key code finds no live
 product; it may also use {style_alt} (a sheet's style_alt column).
+A line that carries no style_alt takes the style `export_styles` names for its printed style, so an OC that misprints
+a style the store holds ('{style_alt} {colour}') merges into the live product under the store's code. When no live
+product has either code, a NEW line is drafted under that code too, as long as it is the join_key's code over the
+export style: the store's spelling follows the brand's export (draft.join_alt, amber, with the code the OC prints).
 
 A config holds no season (Colwyn, 2026-11-16: "Colleague picks per run"). The colleague picks the season of each run
 on the page (or `--season`), and `with_season` sets it on a copy of the config. A `season:` an old config still
@@ -78,6 +85,13 @@ prefix ends in its half's season letters (S for S/S; F or W for F/W). A half wit
 live, check" (from the brand's live SKUs) or says "not live, check" (kept from a hand-made PO, with no live SKUs of
 that half to derive from). Every new SKU of that half is then amber under that mark, with the sentence in its Why and
 in the draft's checks. A half with no sentence is a prefix the config sets by hand ("rule").
+
+`subcategory_types` maps a linesheet's Subcategory, or an order export's Subcategory or Category (oc/orderexport.py),
+to a Type without gender (the gender is put in front), a list of them (the first valid for the gender wins) or a full
+Type; its keys are read in capitals. `export_styles` (off unless set) maps an OC style to the style the brand's order
+exports print for it ('ZZ99A0001: ZZ99A00001'), so an export row one character off the OC joins; without it such a
+near miss is a WARN and joins nothing. Each export style is named once.
+It is also each such line's {style_alt}, for a join_key_alt that uses it (see join_key_alt).
 
 `colour_vote_bar` (default 0.6) is the share of the live products a colour vote saw (resolve.Resolver._colour_votes:
 a NEW product's colour words and colour family) that its winner needs, blank products counted against it. A brand
@@ -115,6 +129,7 @@ live product of the same style titled in the printed colour as a possible match 
 with no colour, where the join_key needs a colour code, is flagged too. A FLAG row carries its OC line in the OC Line
 column, so complete and reconcile meet the code a person writes there with the line's quantities and price.
 """
+import collections
 import copy
 import os
 import re
@@ -147,12 +162,15 @@ OPTIONAL = ["oc_supplier", "oc_label", "oc_style_prefix", "join_key", "join_key_
             "source_kind", "hold", "price_round"]   # price_round: retired 2026-11-12, still in old configs, dropped
 OPTIONAL += ["colour_codes_confirmed_new", "title_spelling", "code_prefix"]   # NEW codes the buyer confirmed are not a live colour under another code
 OPTIONAL += ["size_scale"]   # a second size scale printed on some lines (EU thirds), mapped per order gender
+OPTIONAL += ["oc_customer"]   # richemont: the retailer's Customer Number its confirmations must print
 OPTIONAL += ["sku_prefix_from", "season"]   # season: picked per run since 2026-11-16; an old config's is dropped
+OPTIONAL += ["export_styles"]   # OC style: the style the brand's order exports print for it (oc/orderexport.py)
 
 KEYS = set(DEFAULTS) | set(REQUIRED) | set(OPTIONAL)
 
 # built-in readers, one per known layout (oc/adapters/<name>.py)
 FIXED = ("otb", "admilano", "adidas", "fog", "thugclub", "joor", "p3m", "sportlux", "stoneisland")
+FIXED += ("richemont",)   # Richemont's maisons (Azzedine Alaïa)
 FIXED += ("sheet",)   # built-in too: a spreadsheet OC of any layout, read by the brand config's sheet: mapping
 ADAPTERS = FIXED + ("ai",)
 JOIN_FIELDS = ("style", "fabric", "colour", "colour_code")
@@ -191,6 +209,12 @@ FIXED_NEEDS = {
                                 "(STONE ISLAND); Sportswear Company S.p.A. issues them for more than one line"},
     "sportlux": {"oc_supplier": "oc_supplier: the issuer printed at the top of this brand's OCs (Sportlux General "
                                 "Trading FZCO); its OCs print no label, so the issuer is what holds the config to them"},
+    "richemont": {"oc_supplier": "oc_supplier: the email domain of the Finance contact on this brand's order "
+                                 "confirmations (richemont.com)",
+                  "oc_label": "oc_label: the maison printed before ORDER CONFIRMATION (e.g. AZZEDINE ALAÏA SAS); one "
+                              "reader serves every Richemont maison",
+                  "oc_customer": "oc_customer: Marais's Customer Number printed on them, in quotes (\"990001\"), so a "
+                                 "confirmation the maison sent another retailer is refused"},
 }
 
 
@@ -487,6 +511,13 @@ def _reader_keys(cfg, data, source):
             if not all(isinstance(x, str) and x.strip() for x in val):
                 raise BrandError(f"{source}: {key} is {what} or a list of them, got {cfg[key]!r}")
             cfg[key] = val
+    cust = cfg.get("oc_customer")
+    if cust is not None:
+        cust = list(cust) if isinstance(cust, (list, tuple)) else [cust]
+        if not cust or not all(isinstance(x, str) and x.strip() for x in cust):
+            raise BrandError(f"{source}: oc_customer is a customer number in quotes (\"990001\") or a list of them, "
+                             f"got {cfg['oc_customer']!r}")
+        cfg["oc_customer"] = [x.strip() for x in cust]
     kind = cfg.get("source_kind")
     if kind is not None and not (isinstance(kind, str) and kind.strip()):
         raise BrandError(f"{source}: source_kind is a short text naming what the file is "
@@ -605,6 +636,36 @@ def _text_templates(cfg, source):
                              + (f"; not allowed: {', '.join(bad)}" if bad else ""))
 
 
+def _linesheet_keys(cfg, source):
+    """subcategory_types and export_styles, checked at load: each a set of 'printed: value' lines."""
+    def word(x):   # a printed name or code: text, or a number YAML read as one
+        return not isinstance(x, bool) and isinstance(x, (str, int)) and bool(str(x).strip())
+
+    def types(v):
+        vals = [v] if isinstance(v, str) else v if isinstance(v, list) and v else None
+        return vals is not None and all(isinstance(x, str) and x.strip() for x in vals)
+    sub = cfg.get("subcategory_types")
+    if sub is not None:
+        if not isinstance(sub, Mapping) or not all(word(k) and types(v) for k, v in sub.items()):
+            raise BrandError(f"{source}: subcategory_types is a list of 'Subcategory or Category: Type' lines, each "
+                             f"Type without its gender (or a list of them, or a full Type), got {sub!r}")
+        cfg["subcategory_types"] = {" ".join(str(k).split()).upper(): v for k, v in sub.items()}
+    styles = cfg.get("export_styles")
+    if styles is None:
+        return
+    if not isinstance(styles, Mapping) or not styles or not all(word(x) for kv in styles.items() for x in kv):
+        raise BrandError(f"{source}: export_styles is a list of 'OC style: the style the order exports print' lines, "
+                         f"got {styles!r}")
+    pairs = {norm_code(k): norm_code(v) for k, v in styles.items()}
+    same = [k for k, v in pairs.items() if k == v]
+    twice = sorted(v for v, n in collections.Counter(pairs.values()).items() if n > 1)
+    if same or twice:
+        raise BrandError(f"{source}: export_styles names each export style once, for an OC style printed another way"
+                         + (f"; the same on both sides: {', '.join(same)}" if same else "")
+                         + (f"; named for two OC styles: {', '.join(twice)}" if twice else ""))
+    cfg["export_styles"] = pairs
+
+
 def _plain(v):
     if isinstance(v, Mapping):
         return {k: _plain(x) for k, x in v.items()}
@@ -633,6 +694,7 @@ def _finish(data, source, name, paths=False):
     _text_templates(cfg, source)
     _numbers(cfg, source)
     _sku_prefix(cfg, source)
+    _linesheet_keys(cfg, source)
     for h in cfg["history"]:
         if not isinstance(h, Mapping) or not h.get("path") or not h.get("label"):
             raise BrandError(f"{source}: each history entry needs a label and a path, got {h!r}")

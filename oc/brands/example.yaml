@@ -57,6 +57,13 @@ oc_label: EX                   # the label, for a reader that serves several: ot
                                # brand-wide majority (90% of the live products with that size, at least 10)
 # heel_codes: true             # NEW titles write a heel height as the brand's H-code (Tabi Ballerina H30)
 # colour_spelling: {Antracite: Anthracite}   # a cart colour word written the brand's way on NEW titles
+# subcategory_types: {SHOULDER BAG: BAGS SHOULDER BAGS}   # a cart's or order export's Subcategory or Category -> Type
+                               # without gender (a list, or a full Type); keys read in capitals
+# export_styles: {ZZ99A0001: ZZ99A00001}   # OC style: the style the MAIN/PRE order exports print for it, so a
+                               # near miss joins; without it a style one character off is a WARN, never joined;
+                               # with join_key_alt "{style_alt} {colour}" it is also the line's {style_alt}, so an
+                               # OC that misprints a live style merges under the store's code, and a NEW one is
+                               # created under it
 # colour_vote_bar: 0.8         # the share of the live products sharing a NEW code's colour code that a colour vote's
                                # winner needs, blanks counted against it (default 0.6); above 0.5, at most 1
                                # no season: the colleague picks the season of each order on the page (--season)

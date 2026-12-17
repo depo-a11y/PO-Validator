@@ -524,7 +524,7 @@ def test_prior_changes_list_what_the_oc_changed(tmp_path):
     _edit(prior_path, price)
     prior = cartorder.read_prior(prior_path)
     assert prior["typed"][JACKET][0] == 1200.0 and prior["typed"][JACKET][1].startswith("cart-po.xlsx row ")
-    (sheet, check) = cartorder.prior_sheet(prior, _oc(), BRAND)
+    (sheet, check) = cartorder.prior_sheet(prior, _oc(), BRAND, catm.load(str(tmp_path / "catalog.csv")))
     got = {(x["Code"], x["Size"], x["Change"]): (x["prior PO (cart-po.xlsx)"], x["Order confirmation"], x["Note"])
            for x in sheet["Changes"]}
     assert got == {(NEWCODE, "", "added by the OC"): ("", 1, "not in the prior PO"),
@@ -556,7 +556,7 @@ def test_a_size_the_draft_named_the_stores_way_is_no_change_when_the_oc_confirms
              _line(BAG, {"UNI": 1}, 500.0, 3), _line(CARRY, {"41": 2}, 210.0, 4)]
     oc = [dict(doc="SS - 1", collection="ZZ TEST", gender=None, lines=lines,
                total_qty=sum(l["qty"] for l in lines), net=sum(l["line_value"] for l in lines))]
-    sheet, check = cartorder.prior_sheet(cartorder.read_prior(str(prior)), oc, BRAND)
+    sheet, check = cartorder.prior_sheet(cartorder.read_prior(str(prior)), oc, BRAND, catm.load(cat))
     assert sheet["Changes"] == [] and check["Result"] == "INFO" and "no quantity, price or code changed" in check["Detail"]
     out = complete.run(str(prior), oc, BRAND, catm.load(cat), histm.History([]), core.load_tag_lookup(),
                        str(tmp_path / "done.xlsx"))
@@ -567,7 +567,7 @@ def test_a_size_the_draft_named_the_stores_way_is_no_change_when_the_oc_confirms
     raw = poxlsx.read_po(str(prior))[1]
     qty = next(k for k in raw[0] if str(k).startswith("Order Qty"))   # the cart PO's renamed quantity column
     moved = [dict(r, **{qty: 0}) if r["Option2 Value"] == "IT 40" else r for r in raw]
-    sheet, _ = cartorder.prior_sheet(dict(rows=moved, name="x.xlsx", typed={}), oc, BRAND)
+    sheet, _ = cartorder.prior_sheet(dict(rows=moved, name="x.xlsx", typed={}), oc, BRAND, catm.load(cat))
     assert [(x["Code"], x["Size"], x["prior PO (x.xlsx)"], x["Order confirmation"]) for x in sheet["Changes"]] == [
         (JACKET, "IT 40", 0, 2)]   # a real change keeps the store's name for the size
 
