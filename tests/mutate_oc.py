@@ -881,8 +881,8 @@ MUTANTS = [
      "sheet: an EAN mapped in a layout with several sizes per row"),
     ("oc/adapters/sheet.py", "        if cfg.get(key) and col not in cols and col not in fields:", "        if False:",
      "sheet: oc_supplier/oc_label set with no column to check them against"),
-    ("oc/adapters/sheet.py", '[UNCACHED if v.value is None and f.data_type == "f" else v.value',
-     "[v.value", "sheet: a formula with no saved value read as blank"),
+    ("oc/adapters/sheet.py", '[UNCACHED if v.value is None and f.data_type == "f" else _shown(v) if printed else v.value',
+     "[_shown(v) if printed else v.value", "sheet: a formula with no saved value read as blank"),
     ("oc/adapters/sheet.py", "                if q and p is not None and abs(p - price) > 0.005:", "                if False:",
      "sheet: a size priced apart from its line accepted"),
     ("oc/adapters/sheet.py", "        if len(price_set) != 1:", "        if not price_set:",
@@ -1149,7 +1149,8 @@ MUTANTS = [
     ("oc/brand.py", '    "thugclub": {"oc_label": "oc_label: THUG CLUB for the house line',
      '    "thugclubx": {"oc_label": "oc_label: THUG CLUB for the house line', "brand: a thugclub config without oc_label"),
     # ---- p3m: the "#3xxxxxx" ordering-platform reader ----
-    ("oc/brand.py", '"joor", "p3m", "sportlux")', '"joor", "sportlux")', "brand: p3m not an accepted adapter"),
+    ("oc/brand.py", '"joor", "p3m", "sportlux", "stoneisland")', '"joor", "sportlux", "stoneisland")',
+     "brand: p3m not an accepted adapter"),
     ("oc/brand.py", '    "p3m": {"oc_supplier":', '    "p3m-off": {"oc_supplier":', "brand: a p3m config loads without oc_supplier"),
     ("oc/adapters/p3m.py", "TOL = 4.0", "TOL = 40.0", "p3m: quantity-to-cell tolerance widened"),
     ("oc/adapters/p3m.py", "X_TOL = 1", "X_TOL = 3", "p3m: labels that fill their cells read as one word"),
@@ -1219,8 +1220,8 @@ MUTANTS = [
     ("oc/adapters/sheet.py", "        if \"qty_label\" in t:\n            printed = self._printed_labels(t)", "        if False:\n            printed = self._printed_labels(t)",
      "sheet: totals printed right of their labels not compared"),
     ("oc/adapters/sheet.py", "                if norm(v) not in keep:", "                if False:", "sheet: select reads other vendors' lines"),
-    ("oc/adapters/sheet.py", "                if v is None:\n                    self.problems.append(f\"{self.name} row {r + 1} has no {sel['column']!r}",
-     "                if False:\n                    self.problems.append(f\"{self.name} row {r + 1} has no {sel['column']!r}",
+    ("oc/adapters/sheet.py", "                if v is None:\n                    self.problems.append(f\"{self.name} row {r + 1} has no {head(sel['column'])!r}",
+     "                if False:\n                    self.problems.append(f\"{self.name} row {r + 1} has no {head(sel['column'])!r}",
      "sheet: a row with no selector value read as this vendor's"),
     ("oc/adapters/sheet.py", "        if left and docs:", "        if False:", "sheet: lines left out by select not said in the Checks"),
     ("oc/adapters/sheet.py", "            if j in mapped or blank(v) or isinstance(v, Uncached) or rrp_header(str(v).split()):",
@@ -1236,7 +1237,7 @@ MUTANTS = [
     ("oc/adapters/sheet.py", "                if h is None:\n                    out[k].pop(c, None)", "                if False:\n                    out[k].pop(c, None)",
      "sheet: a brand cannot drop a platform column"),
     ("oc/adapters/sheet.py", "    return _fill(out, out)", "    return out", "sheet: platform headers keep their {currency} placeholders"),
-    ("oc/adapters/sheet.py", "                t = parts[spec.get(\"part\", 1) - 1] if len(parts) >= spec.get(\"part\", 1) else None",
+    ("oc/adapters/sheet.py", "                t = parts[k - 1 if k > 0 else k] if len(parts) >= abs(k) else None",
      "                t = parts[0] if parts else None", "sheet: a split column always takes its first part"),
     ("oc/adapters/sheet.py", "                t = t[spec.get(\"from\", 1) - 1:spec.get(\"to\")]", "                t = t", "sheet: a column's character range ignored"),
     ("oc/adapters/sheet.py", " and re.search(r\"\\{colour(_code)?\\}\", cfg.get(\"join_key\") or \"\"):", ":",
@@ -1250,8 +1251,8 @@ MUTANTS = [
      "sheet: part of a cell allowed for a quantity or price"),
     ("oc/adapters/sheet.py", "                t = t.replace(spec[\"remove\"], \"\")", "                pass", "sheet: a column's remove ignored"),
     # sheet2: sections and an unlabelled totals row
-    ('oc/adapters/sheet.py', '    if sheet.get("sections"):\n        return _sections(',
-     '    if False:\n        return _sections(', 'sections: never split into sections'),
+    ('oc/adapters/sheet.py', '        if sheet.get("sections"):\n            docs, problems = _sections(',
+     '        if False:\n            docs, problems = _sections(', 'sections: never split into sections'),
     ('oc/adapters/sheet.py', '        rd.section = True\n',
      '        rd.section = False\n', 'sections: a section read as a whole sheet'),
     ('oc/adapters/sheet.py', '            t["lines"], t["rows"] = t["lines"] + d["lines"], t["rows"] + d["rows"]',
@@ -1440,8 +1441,8 @@ MUTANTS = [
      "stoneisland draft: titles not led by the style number"),
     ("oc/draft.py", '            if text.startswith(style + " ") and (not m or m.group(0).strip() == style):',
      '            if m or text.startswith(style + " "):', "stoneisland draft: a sibling's cut-off number kept"),
-    ("oc/draft.py", '            brand, *R.colour_name(code, l.get("colour_name") if brand.get("colour_name_from_oc") else None))',
-     '            brand, *R.colour_name(code))', "stoneisland draft: the order's colour name never used"),
+    ("oc/draft.py", '                                  else l.get("colour_name") if brand.get("colour_name_from_oc") else None,',
+     '                                  else None,', "stoneisland draft: the order's colour name never used"),
     ("oc/resolve.py", '        if own and str(own).strip() and not CLEAN_COLOUR.findall(str(own)):',
      '        if False:', "stoneisland resolve: the order's colour name never used"),
     ("oc/resolve.py", '                p = max(typed, key=lambda q: (q["status"].upper() != "ARCHIVED", season_rank(q.get("season")),',
@@ -1849,8 +1850,8 @@ MUTANTS += [   # review 2026-11-16-buyer-9: a pick never carries to another run,
     ("oc/draft.py", "    if R.prefixes:", "    if True:", "draft: a prefix row with no new SKU"),
     ("oc/finalize.py", "    if problem:\n        checks.append(dict(Check=SEASON_CHECK", "    if False:\n        checks.append(dict(Check=SEASON_CHECK",
      "finalize: the PO's season problems never FAIL"),
-    ("oc/finalize.py", '    try:\n        _, rows = read_po(po_path)\n    except Exception:\n        return ""',
-     "    _, rows = read_po(po_path)", "finalize: an unreadable PO crashes the run's name"),
+    ("oc/finalize.py", '    try:\n        _, rows = read_po(po_path, sheet=PO_SHEET)\n    except Exception:\n        return ""',
+     "    _, rows = read_po(po_path, sheet=PO_SHEET)", "finalize: an unreadable PO crashes the run's name"),
     ("oc/resolve.py", "        if prefix is None:\n            raise ValueError(how)", "        if False:\n            raise ValueError(how)",
      "resolve: a SKU made up for a half with no prefix"),
     ("oc/resolve.py", "            n = self.cat.max_sku_number(prefix) + 1", "            n = 1",
@@ -3192,75 +3193,6 @@ MUTANTS += [
 ]
 
 
-def digest(p):
-    return hashlib.md5(p.read_bytes()).hexdigest()
-
-
-def _clear_pycache():
-    for d in ROOT.rglob("__pycache__"):
-        shutil.rmtree(d, ignore_errors=True)
-
-
-def _suite():
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    return subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"],
-                          cwd=ROOT, capture_output=True, text=True, env=env)
-
-
-def _first_failure(out):
-    m = re.search(r"^(?:FAILED|ERROR) (\S+)", out, re.M)
-    return m.group(1) if m else ""
-
-
-def main():
-    _clear_pycache()
-    base = _suite()
-    if base.returncode != 0:
-        sys.exit("the unmutated suite does not pass, so no mutant can be judged:\n" + base.stdout[-2000:])
-    files = {f for f, *_ in MUTANTS}
-    before = {f: (ROOT / f).read_bytes() for f in files}
-    sums = {f: digest(ROOT / f) for f in files}
-    results = []
-    try:
-        for f, old, new, label in MUTANTS:
-            p = ROOT / f
-            src = before[f].decode()
-            assert src.count(old) == 1, f"{label}: anchor not unique in {f}"
-            p.write_text(src.replace(old, new))
-            if p.suffix == ".py":   # a mutated .toml or .md is checked by the suite alone
-                try:
-                    compile(p.read_text(), str(p), "exec")
-                except SyntaxError:
-                    results.append((label, "BROKEN", ""))
-                    p.write_bytes(before[f])
-                    continue
-            _clear_pycache()
-            r = _suite()
-            res = "KILLED" if r.returncode == 1 else "SURVIVED" if r.returncode == 0 else f"ERROR {r.returncode}"
-            results.append((label, res, _first_failure(r.stdout) if res != "SURVIVED" else ""))
-            p.write_bytes(before[f])
-            _clear_pycache()
-    finally:
-        for f, b in before.items():
-            (ROOT / f).write_bytes(b)
-    for label, res, by in results:
-        print(f"{res:9} {label}" + (f"  [{by}]" if by else ""))
-    assert all(digest(ROOT / f) == sums[f] for f in files), "sources not restored"
-    print("sources restored byte-identical")
-    counts = {k: sum(1 for _, r, _ in results if r.startswith(k)) for k in ("KILLED", "SURVIVED", "BROKEN", "ERROR")}
-    print("mutants (null control excluded):", {k: v - (k == "SURVIVED" and any(l == NULL_CONTROL and r == "SURVIVED"
-                                                                                for l, r, _ in results))
-                                               for k, v in counts.items()})
-    null = [r for label, r, _ in results if label == NULL_CONTROL]
-    if null != ["SURVIVED"]:
-        sys.exit(f"the null control did not survive ({null}): the harness is broken, so the table above means nothing")
-    print("null control survived")
-
-
-if __name__ == "__main__":
-    main()
-
-
 MUTANTS += [   # slice 3: FLAG rows (Colwyn 2026-12-11: "if it is unsure, just get a human to write it")
     ("oc/finalize.py", '    other = [r for r in rows if _cmd(r) not in ("NEW", "MERGE")]',
      '    other = [r for r in rows if _cmd(r) not in ("NEW", "MERGE", "FLAG")]', "flag: finalize takes a FLAG row"),
@@ -3363,3 +3295,102 @@ MUTANTS += [   # slice 3: FLAG rows (Colwyn 2026-12-11: "if it is unsure, just g
     ("oc/complete.py", '    by_code = {l["code"]: l for l in lines if l["code"]}', '    by_code = {l["code"]: l for l in lines}',
      "flag: complete reads a flagged line onto a row with no code"),
 ]
+
+
+
+MUTANTS += [   # oc-held-brands (review 2026-12-18-buyer-1 F3): status warn list, duplicate_guard, colour_name_printed
+    ("oc/adapters/sheet.py", '            elif "warn" in f and norm(v) in {norm(x) for x in f["warn"]}:',
+     '            elif False:', "status warn: a warn status refused as an unconfirmed one"),
+    ("oc/adapters/sheet.py", '            elif "warn" in f and norm(v) in {norm(x) for x in f["warn"]}:',
+     '            elif "warn" in f:', "status warn: any status drafted once a warn list is set"),
+    ("oc/adapters/sheet.py", '            if self.status_warn:\n                d["status_warn"] = self.status_warn',
+     '            if False:\n                d["status_warn"] = self.status_warn', "status warn: drafted with no WARN"),
+    ("oc/adapters/sheet.py", '                if ok and "warn" in f and not ("require" in f and isinstance(f["warn"], list) and f["warn"]):',
+     '                if False:', "status warn: a warn list with no require (or empty) accepted"),
+    ("oc/draft.py", "    guard_duplicates(lines, brand, catalog)\n", "", "duplicate_guard: never run"),
+    ("oc/draft.py", '    if not brand.get("duplicate_guard"):\n        return\n    ign',
+     '    if False:\n        return\n    ign', "duplicate_guard: on for every brand"),
+    ("oc/draft.py", '        if product is not None or note.startswith("AMBIGUOUS"):\n            continue\n        hits = live_colour',
+     '        if note.startswith("AMBIGUOUS"):\n            continue\n        hits = live_colour',
+     "duplicate_guard: a live code flagged too"),
+    ("oc/draft.py", "        if l.get(\"flag\") or not l[\"code\"]:\n            continue\n        product, note, _ = catalog.match(l[\"code\"], ign)",
+     "        if not l[\"code\"]:\n            continue\n        product, note, _ = catalog.match(l[\"code\"], ign)",
+     "duplicate_guard: an already flagged line's flag overwritten"),
+    ("oc/draft.py", "        if hits:\n            named = ", "        if True:\n            named = ",
+     "duplicate_guard: a line with no live colour twin flagged"),
+    ("oc/resolve.py", "        if printed and own and str(own).strip()", "        if False and own and str(own).strip()",
+     "colour_name_printed: the catalog vote titles the colour anyway"),
+    ("oc/resolve.py", "        if printed and own and str(own).strip()", "        if own and str(own).strip()",
+     "colour_name_printed: colour_name_from_oc treated as printed (Stone Island)"),
+    ("oc/brand.py", '                "colour_codes_live", "colour_name_printed", "duplicate_guard"):',
+     '                "colour_codes_live"):', "colour_name_printed/duplicate_guard: a non-bool accepted"),
+]
+
+
+def digest(p):
+    return hashlib.md5(p.read_bytes()).hexdigest()
+
+
+def _clear_pycache():
+    for d in ROOT.rglob("__pycache__"):
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _suite():
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    return subprocess.run([sys.executable, "-B", "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"],
+                          cwd=ROOT, capture_output=True, text=True, env=env)
+
+
+def _first_failure(out):
+    m = re.search(r"^(?:FAILED|ERROR) (\S+)", out, re.M)
+    return m.group(1) if m else ""
+
+
+def main():
+    _clear_pycache()
+    base = _suite()
+    if base.returncode != 0:
+        sys.exit("the unmutated suite does not pass, so no mutant can be judged:\n" + base.stdout[-2000:])
+    files = {f for f, *_ in MUTANTS}
+    before = {f: (ROOT / f).read_bytes() for f in files}
+    sums = {f: digest(ROOT / f) for f in files}
+    results = []
+    try:
+        for f, old, new, label in MUTANTS:
+            p = ROOT / f
+            src = before[f].decode()
+            assert src.count(old) == 1, f"{label}: anchor not unique in {f}"
+            p.write_text(src.replace(old, new))
+            if p.suffix == ".py":   # a mutated .toml or .md is checked by the suite alone
+                try:
+                    compile(p.read_text(), str(p), "exec")
+                except SyntaxError:
+                    results.append((label, "BROKEN", ""))
+                    p.write_bytes(before[f])
+                    continue
+            _clear_pycache()
+            r = _suite()
+            res = "KILLED" if r.returncode == 1 else "SURVIVED" if r.returncode == 0 else f"ERROR {r.returncode}"
+            results.append((label, res, _first_failure(r.stdout) if res != "SURVIVED" else ""))
+            p.write_bytes(before[f])
+            _clear_pycache()
+    finally:
+        for f, b in before.items():
+            (ROOT / f).write_bytes(b)
+    for label, res, by in results:
+        print(f"{res:9} {label}" + (f"  [{by}]" if by else ""))
+    assert all(digest(ROOT / f) == sums[f] for f in files), "sources not restored"
+    print("sources restored byte-identical")
+    counts = {k: sum(1 for _, r, _ in results if r.startswith(k)) for k in ("KILLED", "SURVIVED", "BROKEN", "ERROR")}
+    print("mutants (null control excluded):", {k: v - (k == "SURVIVED" and any(l == NULL_CONTROL and r == "SURVIVED"
+                                                                                for l, r, _ in results))
+                                               for k, v in counts.items()})
+    null = [r for label, r, _ in results if label == NULL_CONTROL]
+    if null != ["SURVIVED"]:
+        sys.exit(f"the null control did not survive ({null}): the harness is broken, so the table above means nothing")
+    print("null control survived")
+
+
+if __name__ == "__main__":
+    main()
