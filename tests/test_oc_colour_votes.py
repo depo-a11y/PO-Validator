@@ -446,3 +446,20 @@ def test_a_bar_under_sixty_percent_that_refuses_a_vote_says_so(tmp_path):
         + "; the OC has no colour description")
     assert R.colour_family("ZXSA00001 001", "001") == (
         "", "guess", "no colour family for '001'; " + _bar_why("same colour code", "001", "is BLACK", share, "55%"))
+
+
+# ---- a title with no product words never imports (round 4 item 7; obligation oc-tool-export-name-titles) -----------
+@pytest.mark.parametrize("title,fails", [(" in Black", True), ("in Black", True), ("Small in Beige", True),
+                                         ("Medium in Terre D'Ombre", True), ("75 in Black", True),
+                                         ("XL 2XL in Navy", True), ('30" in Black', True), ("One Size in Black", True),
+                                         ("Le Teckel Small Bag in Beige", False), ("H75 Pump in Black", False),
+                                         ("Slip In in Black", False), ("Replica Sneaker in Black", False),
+                                         ("Mini Bag in Black", False), ("Replica Sneaker", False)])
+def test_finalize_fails_a_new_title_with_no_product_words_before_in(catalog_path, tmp_path, title, fails):
+    """Fear of God S/S 27 drafts ' in <colour>' for every NEW row, and a NuORDER export Name can be only the size word."""
+    prefix = str(tmp_path / "x-")
+    out = finalize.run(_finalize_po(tmp_path, title, "BLACK"), TOOL_BRAND, catm.load(catalog_path), prefix)
+    (check,) = [c for c in out if c["Check"] == finalize.NAMELESS_CHECK]
+    assert (check["Result"] == "FAIL") is fails
+    if fails:
+        assert repr(title.strip()) in check["Detail"] and service.blocking([check]) == [check]

@@ -3455,3 +3455,18 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+MUTANTS += [   # a NEW title with no product words before ' in ' (round 4 item 7; obligation oc-tool-export-name-titles)
+    ("oc/finalize.py", "    out.append(dict(Check=NAMELESS_CHECK, Result=\"FAIL\" if unnamed else \"PASS\",",
+     "    out.append(dict(Check=NAMELESS_CHECK, Result=\"PASS\",", "nameless title: the check never fails"),
+    ("oc/finalize.py", "    return all(_SIZE_WORD.fullmatch(w.upper()) for w in words)",
+     "    return bool(words) and all(_SIZE_WORD.fullmatch(w.upper()) for w in words)", "nameless title: ' in <colour>' with no words passes"),
+    ("oc/finalize.py", "    words = (\" \".join(head[:-1]) if len(head) > 1 else head[0]).split()",
+     "    words = \" \".join(head).split()", "nameless title: the colour words count as the product's name"),
+    ("oc/finalize.py", "|SMALL|MEDIUM|LARGE|", "|MEDIUM|LARGE|", "nameless title: 'Small in Beige' passes"),
+    ("oc/finalize.py", "    r'|[0-9]+(?:[.,][0-9]+)?(?:\"|CM|MM)?|[0-9/.-]+)')", "    r')')",
+     "nameless title: a number-only name ('75 in Black') passes"),
+    ("oc/finalize.py", "    head = re.split(r\"\\s+in\\s+\", \" \" + str(title or \"\").strip(), flags=re.I)",
+     "    head = re.split(r\"\\s+in\\s+\", str(title or \"\").strip(), flags=re.I)", "nameless title: 'in Black' (no leading space) passes"),
+]

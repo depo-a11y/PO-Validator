@@ -95,6 +95,17 @@ RUN_CHECK = "Run id (in every file name of this run and in each workbook's Title
 # A NEW title is "<name> in <colour words>"; one ending in "in" lost its colour words (a code with no colour code
 # drafts "Pants in "). A person retypes it in the sheet, but it never imports: the check is not FIXABLE_IN_SHEET.
 NO_COLOUR_CHECK = "Every NEW Title names its colour"
+NAMELESS_CHECK = "Every NEW Title names its product before ' in <colour>'"
+_SIZE_WORD = re.compile(r'(?:[0-9]*X{0,4}[SML]|[0-9]*X{1,4}L|SMALL|MEDIUM|LARGE|EXTRA|ONE|SIZE|OS|OSFA|OSFW'
+                        r'|[0-9]+(?:[.,][0-9]+)?(?:"|CM|MM)?|[0-9/.-]+)')
+
+
+def nameless(title):
+    """True when the words before a title's last ' in ' are none, or only sizes and numbers (' in Black',
+    'Small in Beige', '75 in Black'): the draft lost the product's name, and the store would list it so."""
+    head = re.split(r"\s+in\s+", " " + str(title or "").strip(), flags=re.I)
+    words = (" ".join(head[:-1]) if len(head) > 1 else head[0]).split()
+    return all(_SIZE_WORD.fullmatch(w.upper()) for w in words)
 # PU-new writes each row's season and PU-merge sets one season on every re-bought product, so a PO is one season: the
 # store's spelling, offered by the catalog (catalog.offered_seasons), and the one picked for the run when one is.
 SEASON_CHECK = "One season on every PO row, the one picked, in the store's spelling"
@@ -294,6 +305,12 @@ def _pu_new(new, brand, catalog, core, out_prefix):
     out.append(dict(Check=NO_COLOUR_CHECK, Result="FAIL" if bare else "PASS",
                     Detail=f"{len(bare)} title(s) end in 'in' with no colour words: " + "; ".join(f"'{t}'" for t in bare)
                     if bare else "every title ends in its colour words"))
+    unnamed = sorted({t for t in df["Title"] if nameless(t)})
+    out.append(dict(Check=NAMELESS_CHECK, Result="FAIL" if unnamed else "PASS",
+                    Detail=(f"{len(unnamed)} title(s) have no product name before ' in ', only sizes or numbers: "
+                            + "; ".join(repr(t) for t in unnamed) + ". Write the product's name (the store's for a "
+                            "carryover, the order's style name for a new style)") if unnamed
+                    else "every title names its product"))
     unpriced = [r for r in new if _r2(r["Variant Price"]) is None]
     out.append(dict(Check=PRICE_CHECK, Result="FAIL" if unpriced else "PASS",
                     Detail=(f"fill the retail price: {len(unpriced)} NEW row(s) have none, PO rows "
