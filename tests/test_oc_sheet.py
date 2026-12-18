@@ -1409,3 +1409,34 @@ def test_warn_is_a_non_empty_list_beside_require(bad):
 def test_only_status_takes_warn():
     with pytest.raises(brandm.BrandError, match="fields: doc is"):
         platform_cfg(dict(fields=dict(doc=dict(label="PO Number:", warn=["x"]))))
+
+
+# ---- drop_tail: a style printed with the row's own colour appended (ZZ-100AB-1-BLACK) ------------------------
+def _tail_config(**style):
+    data = {k: v for k, v in base.BRAND.items() if k != "oc_label"}
+    s = dict(columns=dict(style=dict({"header": "Style#", "drop_tail": "Color"}, **style), colour_name="Color",
+                          size="Size", qty="Qty", price="Price"), currency="AUD")
+    return brandm.from_mapping(dict(data, adapter="sheet", join_key="{style} {colour}", sheet=s), "t")
+
+
+def test_drop_tail_takes_the_rows_own_colour_off_the_end_of_the_style(tmp_path):
+    rows = [["Style#", "Color", "Size", "Qty", "Price"],
+            ["ZZ-200ABC-1-BLACK", "Black", "S", 1, 10], ["ZZ-R300XY-BLACKxBEIGE", "BLACKxBEIGE", "M", 2, 10],
+            ["ZZ-400QQ-D.NAVY", "D.NAVY", "L", 1, 10], ["ZZ-500AB-1", "BLACK", "S", 1, 10],
+            ["ZZ-9-BLACK-RED", "RED", "S", 1, 10]]
+    got = [l["style"] for l in lines(sheet.parse_checked(write_xlsx(tmp_path / "t.xlsx", rows), _tail_config()))]
+    assert got == ["ZZ-200ABC-1", "ZZ-R300XY", "ZZ-400QQ", "ZZ-500AB-1", "ZZ-9-BLACK"]
+
+
+def test_drop_tail_names_a_header_the_file_must_print(tmp_path):
+    rows = [["Style#", "Colour", "Size", "Qty", "Price"], ["ZZ-1-BLACK", "BLACK", "S", 1, 10]]
+    config = _tail_config()
+    config["sheet"]["columns"]["colour_name"] = "Colour"
+    with pytest.raises(Exception, match="no header row holds every mapped column: missing 'Color'"):
+        sheet.parse_checked(write_xlsx(tmp_path / "t.xlsx", rows), config)
+
+
+@pytest.mark.parametrize("bad", [{"drop_tail": ""}, {"drop_tail": 3}])
+def test_a_bad_drop_tail_fails_at_load(bad):
+    with pytest.raises(brandm.BrandError, match="columns: style"):
+        _tail_config(**bad)

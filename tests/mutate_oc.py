@@ -3366,6 +3366,20 @@ MUTANTS += [   # adidas LABELS: Wales Bonner (WB at the start) and Song for the 
 ]
 
 
+MUTANTS += [   # sheet drop_tail: a style printed with the row's own colour appended (TAION), round 3
+    ("oc/adapters/sheet.py", 'if tail and t.upper().endswith("-" + tail.upper()):', 'if tail:',
+     "drop_tail: cut whether or not the style ends in the colour"),
+    ("oc/adapters/sheet.py", 'if tail and t.upper().endswith("-" + tail.upper()):', 'if tail and t.endswith("-" + tail):',
+     "drop_tail: case-sensitive"),
+    ("oc/adapters/sheet.py", '                    t = t[:-len(tail) - 1]', '                    t = t[:-len(tail)]',
+     "drop_tail: the dash left on"),
+    ("oc/adapters/sheet.py", '    names += [v["drop_tail"] for v in cols.values() if isinstance(v, dict) and "drop_tail" in v]\n', '',
+     "drop_tail: its header not required of the file"),
+    ("oc/adapters/sheet.py", '            and (isinstance(v.get("drop_tail"), str) and v["drop_tail"].strip() if "drop_tail" in v else True)\n', '',
+     "drop_tail: any value accepted at load"),
+]
+
+
 def digest(p):
     return hashlib.md5(p.read_bytes()).hexdigest()
 

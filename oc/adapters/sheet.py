@@ -68,7 +68,10 @@ which printed header holds what (`check_mapping` validates it when the config lo
       columns: {colour_code: {header: Color, split: " : ", part: 1}}   # a cell printing "code : name" (part: -1 is
                                     # the last part)
       columns: {style: {header: Model, from: 6}}   # characters 6 to the end (to: N ends at N), after any split
-      columns: {style: {header: Model, remove: "-"}}   # the cell with every "-" taken out (applied last)
+      columns: {style: {header: Model, remove: "-"}}   # the cell with every "-" taken out (applied after split/from)
+      columns: {style: {header: Style#, drop_tail: Color}}   # "ZZ-100AB-1-BLACK" -> "ZZ-100AB-1": a "-" and
+                                    # the row's own Color cell off the end, any case (applied last); a style that
+                                    # does not end in it is kept as printed. The file must print that header too
       platform: joor                # start from a built-in platform mapping (PLATFORMS); every key given here
                                     # overrides it, columns one by one (null drops one)
       select: {column: {header: Model, to: 2}, values: [AA]}   # the selector may be part of a cell, as columns
@@ -270,7 +273,7 @@ def check_mapping(sheet, cfg):
     if not isinstance(cols, dict):
         return out + ["sheet: columns: maps each field to its printed header, e.g. style: Model"]
     out += [f"sheet: columns: unknown key {k!r} (known: {', '.join(COLUMN_KEYS)})" for k in cols if k not in COLUMN_KEYS]
-    out += [f"sheet: columns: {k} is a header text, or {{header, split, part, from, to, remove}} for part of a cell, "
+    out += [f"sheet: columns: {k} is a header text, or {{header, split, part, from, to, remove, drop_tail}} for part of a cell, "
             f"got {v!r}" for k, v in cols.items() if not _spec_ok(v, k)]
     left = sorted({x for v in cols.values() for x in re.findall(r"\{(\w+)\}", str(head(v) or ""))})
     if left:
@@ -375,9 +378,11 @@ def _spec_ok(v, key):
     ints = [v.get(k, 1) for k in ("from", "to")] if isinstance(v, dict) else []
     part = v.get("part", 1) if isinstance(v, dict) else 1
     return (isinstance(v, dict) and key not in NUMBER_KEYS
-            and set(v) <= {"header", "split", "part", "from", "to", "remove"}
-            and isinstance(v.get("header"), str) and v["header"].strip() and ({"split", "from", "to", "remove"} & set(v))
+            and set(v) <= {"header", "split", "part", "from", "to", "remove", "drop_tail"}
+            and isinstance(v.get("header"), str) and v["header"].strip()
+            and ({"split", "from", "to", "remove", "drop_tail"} & set(v))
             and (isinstance(v.get("remove"), str) and v["remove"] != "" if "remove" in v else True)
+            and (isinstance(v.get("drop_tail"), str) and v["drop_tail"].strip() if "drop_tail" in v else True)
             and (isinstance(v.get("split"), str) and v["split"] != "" if "split" in v else "part" not in v)
             and all(isinstance(x, int) and not isinstance(x, bool) and x >= 1 for x in ints)
             and isinstance(part, int) and not isinstance(part, bool) and part != 0
@@ -662,6 +667,7 @@ def _headers(sheet):
     cols = sheet["columns"]
     sc = sheet.get("size_columns")
     names = [head(v) for v in cols.values()] + (list(sc) if isinstance(sc, list) else [sc["after"]] if sc else [])
+    names += [v["drop_tail"] for v in cols.values() if isinstance(v, dict) and "drop_tail" in v]
     names += [head(sheet["select"]["column"])] if sheet.get("select") else []
     names += [h for p in sheet.get("size_pairs") or [] for h in p]
     t = sheet.get("totals") if isinstance(sheet.get("totals"), dict) else {}
@@ -972,6 +978,10 @@ class Reader:
                 t = t[spec.get("from", 1) - 1:spec.get("to")]
             if t is not None and "remove" in spec:
                 t = t.replace(spec["remove"], "")
+            if t is not None and "drop_tail" in spec:   # "-" and the row's cell under that header, off the end
+                tail = text(row[self.pos[norm(spec["drop_tail"])]])
+                if tail and t.upper().endswith("-" + tail.upper()):
+                    t = t[:-len(tail) - 1]
             return t or None
         return v
 
