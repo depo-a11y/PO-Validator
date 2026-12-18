@@ -1,4 +1,4 @@
-"""adidas AG Luxury Fashion Sales Order Confirmation adapter (Y-3, Willy Chavarria, RS).
+"""adidas AG Luxury Fashion Sales Order Confirmation adapter (Y-3, Willy Chavarria, RS, Wales Bonner, SFTM).
 
 One confirmation per PDF ("Order Number : 900000001"), USD, landscape. Each
 order line is one row plus a composition row under it:
@@ -116,10 +116,13 @@ def parse(pdf_path):
 
 
 # The label a line is for, printed at the start of its description ("Y-3 DAD CAP", "WC ROSE TEE",
-# "Willy Chavarria Meg", "RS STAN"). The free-text Customer Order Number is not used: it is typed by the
-# account and one real confirmation carries no label in it at all.
+# "Willy Chavarria Meg", "RS STAN", "WB KNIT T-SHIRT"), except Song for the Mute, whose SFTM sits anywhere in it
+# ("SAMBA OG SFTM", "adi x SFTM Tee"; its other lines print none). The free-text Customer Order Number is not used:
+# it is typed by the account and one real confirmation carries no label in it at all. RS is read and has no brand
+# config (Colwyn 2026-12-18: "Leave RS off"), so an RS confirmation fails every config's oc_label check.
 LABELS = (("Y-3", re.compile(r"Y-3\b")), ("Willy Chavarria", re.compile(r"(?:WC|Willy Chavarria)\b")),
-          ("RS", re.compile(r"RS\b")))
+          ("RS", re.compile(r"RS\b")), ("Wales Bonner", re.compile(r"WB ")),
+          ("Song for the Mute", re.compile(r".*\bSFTM\b")))
 
 
 def doc_label(d):
@@ -128,7 +131,8 @@ def doc_label(d):
 
 
 def label_of(lines):
-    """'Y-3', 'Willy Chavarria' or 'RS' from the line descriptions; 'Y-3 + RS' when a confirmation mixes labels,
+    """'Y-3', 'Willy Chavarria', 'RS', 'Wales Bonner' or 'Song for the Mute' from the line descriptions; 'RS + Y-3'
+    when a confirmation mixes labels,
     None when no line names one."""
     found = sorted({name for l in lines for name, pat in LABELS if pat.match((l.get("description") or "").strip())})
     return " + ".join(found) or None

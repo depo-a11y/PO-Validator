@@ -342,7 +342,10 @@ def test_adidas_refuses_another_label(tmp_path):
 
 @pytest.mark.parametrize("descs,label", [
     (["Y-3 CAP", "TEE", "Y-3 SHOE"], "Y-3"), (["WC ROSE TEE", "Willy Chavarria Meg", "FLEECE"], "Willy Chavarria"),
-    (["RS STAN"], "RS"), (["Y-3 CAP", "RS STAN"], "RS + Y-3"), (["TEE", "HOODIE"], None), (["Y-30 X"], None)])
+    (["RS STAN"], "RS"), (["Y-3 CAP", "RS STAN"], "RS + Y-3"), (["TEE", "HOODIE"], None), (["Y-30 X"], None),
+    (["WB KNIT T-SHIRT CWHITE", "WB 80s TP GRNNIT"], "Wales Bonner"), (["WBX TEE", "SWB TEE"], None),
+    (["ADI008 X", "SAMBA OG SFTM SUPCOL/CBLACK"], "Song for the Mute"), (["adi x SFTM Tee SEAWED"], "Song for the Mute"),
+    (["SFTM TEE U BLACK"], "Song for the Mute"), (["SAMBA SFTMX"], None), (["WB TEE", "STAN SMITH SFTM"], "Song for the Mute + Wales Bonner")])
 def test_adidas_label_comes_from_the_line_descriptions(descs, label):
     assert adidas.label_of([dict(description=d) for d in descs]) == label
 

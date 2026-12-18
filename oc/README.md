@@ -75,8 +75,9 @@ now off by Colwyn's rule of 2026-11-12.
   cell wrapped onto the composition row when the line's Tot. Qty needs it. Whatever the reader, an OC whose currency is not the
   brand's `cost_currency` is refused (printed names are normalised: otb's "European Euro" is EUR), and so is one
   from another issuer or label: every reader returns both per document (fog the issuer; admilano the issuer and
-  its Brand field; adidas "adidas AG" and the label at the start of the line descriptions, Y-3, Willy Chavarria
-  or RS, never the free-text Customer Order Number; otb the collection's first word). The config's `oc_supplier`
+  its Brand field; adidas "adidas AG" and the label at the start of the line descriptions, Y-3, Willy Chavarria,
+  RS or Wales Bonner (WB), or SFTM anywhere in one for Song for the Mute (RS has no config, Colwyn 2026-12-18),
+  never the free-text Customer Order Number; otb the collection's first word). The config's `oc_supplier`
   and `oc_label` say what it accepts: fog needs `oc_supplier`, adidas and otb need `oc_label` (otb: MM or MM6);
   admilano is checked when the key is set. An AI read of a fixed-layout brand takes its label by that reader's own
   rule (otb: the collection's first word; adidas: the description prefixes). otb, which does not parse its issuer,

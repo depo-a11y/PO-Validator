@@ -88,7 +88,7 @@ GATE_CHECK = "Order confirmation passes its gates (parsed = printed)"
 AI_HINT = ("If this is the right brand and its layout changed, tick 'Read the OC with AI' and build again "
            "(the box needs oc_supplier in the brand's config).")
 LAYOUTS = {"otb": "the OTB layout (Maison Margiela, MM6)", "admilano": "the AD Milano layout (Ann Demeulemeester)",
-           "adidas": "the adidas AG layout (Y-3, Willy Chavarria, RS)",
+           "adidas": "the adidas AG layout (Y-3, Willy Chavarria, RS, Wales Bonner, Song for the Mute)",
            "fog": "the Fear of God layout (FOG Essentials, Fear of God LLC)",
            "thugclub": "the THUG CLUB Corp. proforma invoice layout (Thug Club, Thug Club x Alpha Industries)",
            "joor": "the JOOR order print (any brand ordering through JOOR)",

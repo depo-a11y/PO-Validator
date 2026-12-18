@@ -3352,6 +3352,20 @@ MUTANTS += [   # cost_multiplier per season (Colwyn 2026-12-18: "One per season 
 ]
 
 
+MUTANTS += [   # adidas LABELS: Wales Bonner (WB at the start) and Song for the Mute (SFTM anywhere), round 3
+    ("oc/adapters/adidas.py", '("Wales Bonner", re.compile(r"WB ")),', '("Wales Bonner", re.compile(r"(?!)")),',
+     "adidas label: Wales Bonner never read"),
+    ("oc/adapters/adidas.py", '("Wales Bonner", re.compile(r"WB ")),', '("Wales Bonner", re.compile(r"WB")),',
+     "adidas label: any word starting WB read as Wales Bonner"),
+    ("oc/adapters/adidas.py", '("Song for the Mute", re.compile(r".*\\bSFTM\\b"))', '("Song for the Mute", re.compile(r"SFTM\\b"))',
+     "adidas label: SFTM read only at the start of a line"),
+    ("oc/adapters/adidas.py", '("Song for the Mute", re.compile(r".*\\bSFTM\\b"))', '("Song for the Mute", re.compile(r".*SFTM"))',
+     "adidas label: SFTM inside another word read as Song for the Mute"),
+    ("oc/adapters/adidas.py", '          ("RS", re.compile(r"RS\\b")), ("Wales Bonner"', '          ("Wales Bonner"',
+     "adidas label: RS no longer read"),
+]
+
+
 def digest(p):
     return hashlib.md5(p.read_bytes()).hexdigest()
 
