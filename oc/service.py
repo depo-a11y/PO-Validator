@@ -124,6 +124,7 @@ def _check(name, result, detail):
 
 SEASON_CHECK = "Season picked for this run"
 PREFIX_CHECK = "SKU prefix for the season picked"
+COST_CHECK = brandm.COST_CHECK
 
 
 def season_rows(brand_cfg, cat):
@@ -641,6 +642,10 @@ def draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, 
     bad = season_rows(brand_cfg, cat)
     if bad:
         return None, empty, pre + bad
+    costed, problem = brandm.costed(brand_cfg, (oc_path if isinstance(oc_path, list) else [oc_path or cart_path]))
+    if problem:
+        return None, empty, pre + [_check(COST_CHECK, "FAIL", problem)]
+    brand_cfg = costed
     cart = None
     if oc_path is None:
         from . import cartorder

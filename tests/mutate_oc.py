@@ -745,8 +745,10 @@ MUTANTS = [
     (".streamlit/config.toml", 'address = "127.0.0.1"', 'address = "0.0.0.0"', "page listens on every network interface"),
     ("oc/brand.py", "    if isinstance(digits, bool) or not isinstance(digits, int) or not 1 <= digits <= 12:", "    if False:",
      "an uploaded sku_digits builds a huge SKU"),
-    ("oc/brand.py", "        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 20:", "        if False:",
-     "cost_multiplier / margin_floor not range-checked"),
+    ("oc/brand.py", "    return not isinstance(v, bool) and isinstance(v, (int, float)) and 0 < v < 20",
+     "    return isinstance(v, (int, float))", "cost_multiplier / margin_floor not range-checked"),
+    ("oc/brand.py", "    if not _rate(v):\n        raise BrandError(f\"{source}: margin_floor", "    if False:\n        raise BrandError(f\"{source}: margin_floor",
+     "margin_floor never checked"),
     # ---- review 2026-11-12-buyer-1 ----
     ("oc/adapters/ai.py", "        elif same:", "        elif False:", "AI: an RRP that is the line's own unit price or line value used"),
     ("oc/adapters/ai.py", '        elif not info["labelled"]:', "        elif False:", "AI: an RRP with no RRP label printed used"),
@@ -1750,7 +1752,8 @@ MUTANTS += [   # register row oc-tool-season-picker-and-derived-prefix: the seas
     ("oc/finalize.py", '    if len(have) > 1 or "" in have:', "    if False:", "finalize: a PO of two seasons (or a blank one) imports"),
     ("oc/finalize.py", "    if picked and season != picked:", "    if False:", "finalize: a pick the PO does not carry imports"),
     ("oc/finalize.py", "    if rows and season not in offered:", "    if False:", "finalize: a PO season the catalog does not offer imports"),
-    ("oc/finalize.py", "    brand = dict(brand, season=season)\n", "", "finalize: PU-merge does not take the PO's season"),
+    ("oc/finalize.py", "costed(dict(brand, season=season), [po_path])", "costed(dict(brand), [po_path])",
+     "finalize: PU-merge does not take the PO's season"),
     # the command line
     ("oc/cli.py", '        sp.add_argument("--season", required=True,', '        sp.add_argument("--season", required=False,',
      "cli: draft runs with no --season"),
@@ -3324,6 +3327,28 @@ MUTANTS += [   # oc-held-brands (review 2026-12-18-buyer-1 F3): status warn list
      "colour_name_printed: colour_name_from_oc treated as printed (Stone Island)"),
     ("oc/brand.py", '                "colour_codes_live", "colour_name_printed", "duplicate_guard"):',
      '                "colour_codes_live"):', "colour_name_printed/duplicate_guard: a non-bool accepted"),
+]
+
+
+MUTANTS += [   # cost_multiplier per season (Colwyn 2026-12-18: "One per season in file")
+    ("oc/brand.py", "    if not isinstance(v, Mapping):\n        return cfg, None\n    season = cfg.get(\"season\")",
+     "    if True:\n        return cfg, None\n    season = cfg.get(\"season\")", "cost map: a map never resolved"),
+    ("oc/brand.py", "    m = v.get(season)\n    if m is None:", "    m = v.get(season) or next(iter(v.values()))\n    if m is None:",
+     "cost map: a season the map lacks costed at another season's"),
+    ("oc/brand.py", "        if len(hit) != 1:", "        if not hit:", "cost map: two sessions in the file names, the first taken"),
+    ("oc/brand.py", "        hit = [k for k in m if k.strip().upper() in words]",
+     "        hit = [k for k in m if any(k.strip().upper() in w for w in words)]",
+     "cost map: a session matched inside another word (MAINLINE)"),
+    ("oc/brand.py", "    _cost_map(cfg.get(\"cost_multiplier\"), source)\n", "",
+     "cost map: cost_multiplier never checked at load"),
+    ("oc/brand.py", "        isinstance(s, str) and SEASON.fullmatch(s) and", "        isinstance(s, str) and",
+     "cost map: a season key in no store spelling accepted"),
+    ("oc/service.py", "    if problem:\n        return None, empty, pre + [_check(COST_CHECK, \"FAIL\", problem)]\n    brand_cfg = costed",
+     "    brand_cfg = costed", "cost map: the draft goes ahead for a season the map lacks"),
+    ("oc/finalize.py", "    if cost_problem:\n        checks.append(", "    if False:\n        checks.append(",
+     "cost map: finalize goes ahead for a season the map lacks"),
+    ("oc/cli.py", "        b, problem = brandm.costed(b, [args.oc or getattr(args, \"cart\", None)])\n        if problem:\n            raise SystemExit(problem)\n",
+     "", "cost map: the CLI drafts with the map unresolved"),
 ]
 
 

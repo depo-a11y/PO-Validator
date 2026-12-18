@@ -281,6 +281,51 @@ PREFIX_SHAPE = ("sku_prefix is a prefix per season half, each the letters of a n
                 "differ")
 
 
+COST_CHECK = "Cost multiplier for the season"
+
+
+def _rate(v):
+    return not isinstance(v, bool) and isinstance(v, (int, float)) and 0 < v < 20
+
+
+def _cost_map(v, source):
+    """cost_multiplier is a number above 0 and below 20, or a map of the store's season spelling to one, or to a map
+    of selling session to one (MM6: {S/S 27: {MAIN: 1.7, AVP: 1.75}})."""
+    if _rate(v):
+        return
+    ok = isinstance(v, Mapping) and v and all(
+        isinstance(s, str) and SEASON.fullmatch(s) and (_rate(m) or isinstance(m, Mapping) and m and all(
+            isinstance(k, str) and k.strip() and _rate(x) for k, x in m.items())) for s, m in v.items())
+    if not ok:
+        raise BrandError(f"{source}: cost_multiplier is a number above 0 and below 20, or a map of season to one "
+                         f"({{S/S 27: 1.37, F/W 26: 1.33}}), or of season to a map of selling session to one "
+                         f"({{S/S 27: {{MAIN: 1.7, AVP: 1.75}}}}), got {v!r}")
+
+
+def costed(cfg, names=()):
+    """(the run's config with its season's cost_multiplier as a number, None), or (None, why the run holds). A plain
+    number is every season's. A map gives the run's season its own, and a session map the one session whose name the
+    order's file names print as a word; a season the map does not list, or no single session, holds."""
+    v = cfg["cost_multiplier"]
+    if not isinstance(v, Mapping):
+        return cfg, None
+    season = cfg.get("season")
+    m = v.get(season)
+    if m is None:
+        return None, (f"the brand config's cost_multiplier lists {', '.join(v)}, not {season}: add the multiplier "
+                      f"{season} is costed at (Colwyn 2026-12-18: one per season in the file)")
+    if isinstance(m, Mapping):
+        words = {w for n in names for w in re.split(r"[^0-9A-Z]+", os.path.basename(str(n)).upper()) if w}
+        hit = [k for k in m if k.strip().upper() in words]
+        if len(hit) != 1:
+            return None, (f"{season} is costed per selling session ({', '.join(f'{k} {x}' for k, x in m.items())}) "
+                          f"and the order's file name must print exactly one of {', '.join(m)} as a word; "
+                          + (f"{', '.join(os.path.basename(str(n)) for n in names)} prints "
+                             f"{' and '.join(hit) if hit else 'none'}" if names else "there is no file name"))
+        m = m[hit[0]]
+    return dict(cfg, cost_multiplier=m), None
+
+
 def with_season(cfg, season):
     """A copy of the config for one run, with the season the colleague picked, in the store's spelling."""
     s = str(season if season is not None else "").strip()
@@ -575,10 +620,10 @@ def _numbers(cfg, source):
     if isinstance(digits, bool) or not isinstance(digits, int) or not 1 <= digits <= 12:
         raise BrandError(f"{source}: sku_digits is how many digits follow the SKU prefix, a whole number from 1 to "
                          f"12, got {digits!r}")
-    for key in ("cost_multiplier", "margin_floor"):
-        v = cfg.get(key)
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 20:
-            raise BrandError(f"{source}: {key} is a number above 0 and below 20, got {v!r}")
+    v = cfg.get("margin_floor")
+    if not _rate(v):
+        raise BrandError(f"{source}: margin_floor is a number above 0 and below 20, got {v!r}")
+    _cost_map(cfg.get("cost_multiplier"), source)
     bar = cfg.get("colour_vote_bar")
     if isinstance(bar, bool) or not isinstance(bar, (int, float)) or not 0.5 < bar <= 1:
         raise BrandError(f"{source}: colour_vote_bar is the share of the live products a colour vote saw that its "

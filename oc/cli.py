@@ -56,6 +56,9 @@ def _common(args):
         bad = service.season_rows(b, cat)
         if bad:
             raise SystemExit(bad[0]["Detail"])
+        b, problem = brandm.costed(b, [args.oc or getattr(args, "cart", None)])
+        if problem:
+            raise SystemExit(problem)
     try:
         hist = histm.load(b["history"], b["vendor"])
     except ValueError as e:
