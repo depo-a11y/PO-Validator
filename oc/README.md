@@ -402,8 +402,10 @@ headless, so nobody else on the network can open it or spend on the API key; hos
 a viewer allowlist and a per-user cap on AI reads. A brand config's numbers are checked at load: `sku_digits` is a
 whole number from 1 to 12 (it is a format width), `cost_multiplier` and `margin_floor` are above 0 and below 20
 (`cost_multiplier` may instead map each season to its own, `{S/S 27: 1.37, F/W 26: 1.33}`, or a season to its
-selling sessions, `{S/S 27: {MAIN: 1.7, AVP: 1.75}}`, the session the order's file name prints as a word; a season
-the map does not list, or no single session, holds the draft and finalize: Colwyn 2026-12-18),
+selling sessions, `{S/S 27: {SHOW: 1.7, AVP: 1.75}}`, read from the order, never a file name (the server reads
+`<drive id>.pdf` and `ready-<id>-<sha>.xlsx`): at draft, the session word every confirmation's Collection prints
+(MM6: "MM6 RTW SHOW"); at finalize, the one session rate every PO cost was drafted at; a season the map does not
+list, or no single session, holds the draft and finalize: Colwyn 2026-12-18),
 the retired `price_round` key is dropped, and any other top-level key no code reads (`brand.KEYS`) fails the load
 naming it, so a misspelt `on_hold:` cannot load a brand unheld.
 

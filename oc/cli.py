@@ -56,7 +56,7 @@ def _common(args):
         bad = service.season_rows(b, cat)
         if bad:
             raise SystemExit(bad[0]["Detail"])
-        b, problem = brandm.costed(b, [args.oc or getattr(args, "cart", None)])
+        _, problem = brandm.season_cost(b)   # a session map resolves from the confirmations once read (_costed)
         if problem:
             raise SystemExit(problem)
     try:
@@ -89,6 +89,15 @@ def _read(args, b):
             _explain(service.explain_draft(args.oc, checks, b))
         raise SystemExit(1)
     return docs, checks
+
+
+def _costed(b, docs):
+    b, problem = brandm.costed(b, docs=docs)
+    if problem:
+        raise SystemExit(problem)
+    if brandm.session_note(b):
+        print(brandm.session_note(b))
+    return b
 
 
 def _cart(args):
@@ -127,6 +136,7 @@ def cmd_draft(args):
         cart = _cart(args)
     else:
         docs, rchecks, cart = _cart_order(args, b)
+    b = _costed(b, docs)
     from . import cartorder
     prior = cartorder.read_prior(args.prior) if args.prior else None
     if prior and "fail" in prior:
@@ -171,6 +181,7 @@ def cmd_complete(args):
     from . import complete
     b, cat, hist, tags = _common(args)
     docs, _ = _read(args, b)
+    b = _costed(b, docs)
     checks = complete.run(args.po, docs, b, cat, hist, tags, args.out,
                           price_overrides=_overrides(args.set_price), cart=_cart(args))
     _print_checks(checks)

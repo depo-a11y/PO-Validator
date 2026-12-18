@@ -290,7 +290,7 @@ def _rate(v):
 
 def _cost_map(v, source):
     """cost_multiplier is a number above 0 and below 20, or a map of the store's season spelling to one, or to a map
-    of selling session to one (MM6: {S/S 27: {MAIN: 1.7, AVP: 1.75}})."""
+    of selling session to one (MM6: {S/S 27: {SHOW: 1.7, AVP: 1.75}})."""
     if _rate(v):
         return
     ok = isinstance(v, Mapping) and v and all(
@@ -299,31 +299,66 @@ def _cost_map(v, source):
     if not ok:
         raise BrandError(f"{source}: cost_multiplier is a number above 0 and below 20, or a map of season to one "
                          f"({{S/S 27: 1.37, F/W 26: 1.33}}), or of season to a map of selling session to one "
-                         f"({{S/S 27: {{MAIN: 1.7, AVP: 1.75}}}}), got {v!r}")
+                         f"({{S/S 27: {{SHOW: 1.7, AVP: 1.75}}}}), got {v!r}")
 
 
-def costed(cfg, names=()):
-    """(the run's config with its season's cost_multiplier as a number, None), or (None, why the run holds). A plain
-    number is every season's. A map gives the run's season its own, and a session map the one session whose name the
-    order's file names print as a word; a season the map does not list, or no single session, holds."""
+def season_cost(cfg):
+    """(the run's season's multiplier: a number, or a map of selling session to one; None) or (None, why the run
+    holds). A plain number is every season's; a season the map does not list holds."""
     v = cfg["cost_multiplier"]
     if not isinstance(v, Mapping):
-        return cfg, None
+        return v, None
     season = cfg.get("season")
     m = v.get(season)
     if m is None:
         return None, (f"the brand config's cost_multiplier lists {', '.join(v)}, not {season}: add the multiplier "
                       f"{season} is costed at (Colwyn 2026-12-18: one per season in the file)")
-    if isinstance(m, Mapping):
-        words = {w for n in names for w in re.split(r"[^0-9A-Z]+", os.path.basename(str(n)).upper()) if w}
-        hit = [k for k in m if k.strip().upper() in words]
-        if len(hit) != 1:
-            return None, (f"{season} is costed per selling session ({', '.join(f'{k} {x}' for k, x in m.items())}) "
-                          f"and the order's file name must print exactly one of {', '.join(m)} as a word; "
-                          + (f"{', '.join(os.path.basename(str(n)) for n in names)} prints "
-                             f"{' and '.join(hit) if hit else 'none'}" if names else "there is no file name"))
-        m = m[hit[0]]
-    return dict(cfg, cost_multiplier=m), None
+    return m, None
+
+
+def _words(text):
+    return {w for w in re.split(r"[^0-9A-Z]+", str(text or "").upper()) if w}
+
+
+def costed(cfg, docs=None, priced=None):
+    """(the run's config with its season's cost_multiplier as a number, None), or (None, why the run holds). A season
+    costed per selling session takes its session from the order, never a file name (the server reads <drive id>.pdf
+    and ready-<id>-<sha>.xlsx): at draft from `docs`, the session word each confirmation's Collection prints, one
+    and the same in all of them (MM6: 'MM6 RTW SHOW'); at finalize from `priced`, the PO's (wholesale, Variant Cost)
+    pairs, the one session rate that reproduces every cost. Anything else holds."""
+    if not isinstance(cfg["cost_multiplier"], Mapping):
+        return cfg, None
+    m, problem = season_cost(cfg)
+    if problem:
+        return None, problem
+    if not isinstance(m, Mapping):
+        return dict(cfg, cost_multiplier=m), None
+    season, said = cfg.get("season"), ", ".join(f"{k} {x}" for k, x in m.items())
+    if priced is not None:
+        pairs = [(w, c) for w, c in priced if w is not None and c is not None]
+        fits = [k for k, x in m.items() if pairs and all(abs(round(w * x, 2) - c) <= 0.005 for w, c in pairs)]
+        if len(fits) != 1:
+            return None, (f"{season} is costed per selling session ({said}) and the PO's Variant Costs must all be "
+                          f"Wholesale Price x one of them: {len(pairs)} costed rows fit "
+                          f"{' and '.join(fits) if fits else 'none'}. Put back the costs the draft wrote")
+        return dict(cfg, cost_multiplier=m[fits[0]], cost_session=fits[0]), None
+    per = [(d.get("doc"), d.get("collection"), [k for k in m if k.strip().upper() in _words(d.get("collection"))])
+           for d in docs or []]
+    keys = {h[0] for _, _, h in per if len(h) == 1}
+    if not per or any(len(h) != 1 for _, _, h in per) or len(keys) != 1:
+        seen = "; ".join(f"{doc} prints {coll!r}" + (f" ({' and '.join(h)})" if h else "") for doc, coll, h in per)
+        return None, (f"{season} is costed per selling session ({said}) and every confirmation's Collection must "
+                      f"print the same one of {', '.join(m)} as a word: " + (seen or "there is no confirmation"))
+    key = keys.pop()
+    return dict(cfg, cost_multiplier=m[key], cost_session=key), None
+
+
+def session_note(cfg):
+    """The INFO detail for a run costed per selling session, else None."""
+    if not cfg.get("cost_session"):
+        return None
+    return (f"{cfg['season']} {cfg['cost_session']}: Variant Cost = Wholesale Price x {cfg['cost_multiplier']}, the "
+            f"session read from the order itself")
 
 
 def with_season(cfg, season):

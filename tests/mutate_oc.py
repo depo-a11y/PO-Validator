@@ -1752,7 +1752,7 @@ MUTANTS += [   # register row oc-tool-season-picker-and-derived-prefix: the seas
     ("oc/finalize.py", '    if len(have) > 1 or "" in have:', "    if False:", "finalize: a PO of two seasons (or a blank one) imports"),
     ("oc/finalize.py", "    if picked and season != picked:", "    if False:", "finalize: a pick the PO does not carry imports"),
     ("oc/finalize.py", "    if rows and season not in offered:", "    if False:", "finalize: a PO season the catalog does not offer imports"),
-    ("oc/finalize.py", "costed(dict(brand, season=season), [po_path])", "costed(dict(brand), [po_path])",
+    ("oc/finalize.py", "costed(dict(brand, season=season),", "costed(dict(brand),",
      "finalize: PU-merge does not take the PO's season"),
     # the command line
     ("oc/cli.py", '        sp.add_argument("--season", required=True,', '        sp.add_argument("--season", required=False,',
@@ -3330,25 +3330,33 @@ MUTANTS += [   # oc-held-brands (review 2026-12-18-buyer-1 F3): status warn list
 ]
 
 
-MUTANTS += [   # cost_multiplier per season (Colwyn 2026-12-18: "One per season in file")
-    ("oc/brand.py", "    if not isinstance(v, Mapping):\n        return cfg, None\n    season = cfg.get(\"season\")",
-     "    if True:\n        return cfg, None\n    season = cfg.get(\"season\")", "cost map: a map never resolved"),
+MUTANTS += [   # cost_multiplier per season (Colwyn 2026-12-18: "One per season in file"); the session from the order
+    ("oc/brand.py", "    if not isinstance(cfg[\"cost_multiplier\"], Mapping):\n        return cfg, None\n    m, problem = season_cost(cfg)",
+     "    if True:\n        return cfg, None\n    m, problem = season_cost(cfg)", "cost map: a map never resolved"),
     ("oc/brand.py", "    m = v.get(season)\n    if m is None:", "    m = v.get(season) or next(iter(v.values()))\n    if m is None:",
      "cost map: a season the map lacks costed at another season's"),
-    ("oc/brand.py", "        if len(hit) != 1:", "        if not hit:", "cost map: two sessions in the file names, the first taken"),
-    ("oc/brand.py", "        hit = [k for k in m if k.strip().upper() in words]",
-     "        hit = [k for k in m if any(k.strip().upper() in w for w in words)]",
-     "cost map: a session matched inside another word (MAINLINE)"),
+    ("oc/brand.py", "    if not per or any(len(h) != 1 for _, _, h in per) or len(keys) != 1:", "    if not keys:",
+     "cost map: confirmations printing two, different or no sessions drafted at one"),
+    ("oc/brand.py", "[k for k in m if k.strip().upper() in _words(d.get(\"collection\"))]",
+     "[k for k in m if k.strip().upper() in str(d.get(\"collection\")).upper()]",
+     "cost map: a session matched inside another word (SHOWROOM)"),
+    ("oc/brand.py", "        fits = [k for k, x in m.items() if pairs and all(", "        fits = [k for k, x in m.items() if pairs and any(",
+     "cost map: finalize takes a session that fits only some of the PO's costs"),
+    ("oc/brand.py", "        if len(fits) != 1:", "        if not fits:",
+     "cost map: finalize takes the first of two sessions the costs fit"),
     ("oc/brand.py", "    _cost_map(cfg.get(\"cost_multiplier\"), source)\n", "",
      "cost map: cost_multiplier never checked at load"),
     ("oc/brand.py", "        isinstance(s, str) and SEASON.fullmatch(s) and", "        isinstance(s, str) and",
      "cost map: a season key in no store spelling accepted"),
-    ("oc/service.py", "    if problem:\n        return None, empty, pre + [_check(COST_CHECK, \"FAIL\", problem)]\n    brand_cfg = costed",
-     "    brand_cfg = costed", "cost map: the draft goes ahead for a season the map lacks"),
+    ("oc/service.py", "    costed, problem = brandm.costed(brand_cfg, docs=docs)\n    if problem:\n        return None, empty, pre + [_check(COST_CHECK, \"FAIL\", problem)]\n",
+     "    costed, problem = brandm.costed(brand_cfg, docs=docs)\n    costed = costed or brand_cfg\n",
+     "cost map: the draft goes ahead with no session read"),
+    ("oc/service.py", "    if brandm.session_note(brand_cfg):\n        pre.append(", "    if False:\n        pre.append(",
+     "cost map: the draft does not say which session it costed at"),
     ("oc/finalize.py", "    if cost_problem:\n        checks.append(", "    if False:\n        checks.append(",
      "cost map: finalize goes ahead for a season the map lacks"),
-    ("oc/cli.py", "        b, problem = brandm.costed(b, [args.oc or getattr(args, \"cart\", None)])\n        if problem:\n            raise SystemExit(problem)\n",
-     "", "cost map: the CLI drafts with the map unresolved"),
+    ("oc/cli.py", "    b = _costed(b, docs)\n    from . import cartorder", "    from . import cartorder",
+     "cost map: the CLI drafts with the map unresolved"),
 ]
 
 

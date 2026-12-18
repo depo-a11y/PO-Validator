@@ -56,7 +56,7 @@ import pandas as pd
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
-from .brand import COST_CHECK, costed
+from .brand import COST_CHECK, costed, session_note
 from .poxlsx import (read_po, FormulaError, FORMULA_CHECK, SheetError, SHEET_CHECK, PO_SHEET, CODE, MADE_IN, SEASON, NEW_SALE, COST_PRICE, TITLE_TAG, AUD_FMT, money_format,
                      write_table, write_frame, append_text)
 from .draft import PRICE_CHECK
@@ -171,10 +171,13 @@ def run(po_path, brand, catalog, out_prefix, vendors=None):
     season, problem = _season(new + merge, brand.get("season"), catalog)
     if problem:
         checks.append(dict(Check=SEASON_CHECK, Result="FAIL", Detail=problem))
-    brand, cost_problem = costed(dict(brand, season=season), [po_path])
+    brand, cost_problem = costed(dict(brand, season=season),
+                                 priced=[(money(r.get("Wholesale Price")), _r2(r.get("Variant Cost"))) for r in new + merge])
     if cost_problem:
         checks.append(dict(Check=COST_CHECK, Result="FAIL", Detail=cost_problem))
         return _refuse_or_write(checks, writers, out_prefix)
+    if session_note(brand):
+        checks.append(dict(Check=COST_CHECK, Result="INFO", Detail=session_note(brand)))
     checks += vendorsm.checks(new + merge, vendorsm.default() if vendors is None else vendors)
 
     from .cartorder import finalize_refusal

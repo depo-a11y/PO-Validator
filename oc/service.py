@@ -642,10 +642,9 @@ def draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, 
     bad = season_rows(brand_cfg, cat)
     if bad:
         return None, empty, pre + bad
-    costed, problem = brandm.costed(brand_cfg, (oc_path if isinstance(oc_path, list) else [oc_path or cart_path]))
+    _, problem = brandm.season_cost(brand_cfg)   # a season the map lacks holds before anything is read
     if problem:
         return None, empty, pre + [_check(COST_CHECK, "FAIL", problem)]
-    brand_cfg = costed
     cart = None
     if oc_path is None:
         from . import cartorder
@@ -658,6 +657,12 @@ def draft(oc_path, catalog_path, brand_cfg, cart_path=None, history_paths=None, 
     pre += rchecks
     if docs is None:
         return None, empty, pre
+    costed, problem = brandm.costed(brand_cfg, docs=docs)
+    if problem:
+        return None, empty, pre + [_check(COST_CHECK, "FAIL", problem)]
+    brand_cfg = costed
+    if brandm.session_note(brand_cfg):
+        pre.append(_check(COST_CHECK, "INFO", brandm.session_note(brand_cfg)))
     if cart_path and cart is None:
         try:
             from . import cart as cartm
