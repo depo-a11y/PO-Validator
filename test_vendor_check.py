@@ -114,6 +114,12 @@ def test_seed_entries_must_be_uppercase():
     assert k.vendors == {"ACME"}
 
 
+@pytest.mark.parametrize("value", ["GIVENCHY", "JACQUEMUS", "OFF-WHITE"])
+def test_seeded_brands_pass_without_shopify_or_drive(value):
+    seed_only = vc.build_known([], [])
+    assert vc.check_vendor(value, seed_only).status == "ok"
+
+
 def test_drive_only_brand_passes_clean(known):
     assert vc.check_vendor("QUORBLAX", known).status == "ok"
     assert known.sources["QUORBLAX"] == {"drive"}
