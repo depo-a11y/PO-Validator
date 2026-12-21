@@ -578,20 +578,46 @@ def local_configs():
     return out
 
 
+class _OneKeyLoader(yaml.SafeLoader):
+    """safe_load that refuses a mapping naming one key twice: YAML keeps the last silently, so a config line is lost."""
+
+
+def _one_key_mapping(loader, node, deep=False):
+    loader.flatten_mapping(node)
+    seen = set()
+    for k, _ in node.value:
+        key = loader.construct_object(k, deep=deep)
+        try:
+            dup = key in seen
+            seen.add(key)
+        except TypeError:
+            continue
+        if dup:
+            raise yaml.constructor.ConstructorError(None, None, f"key {key!r} is given twice in one mapping (YAML "
+                                                    "would keep only the last)", k.start_mark)
+    return loader.construct_mapping(node, deep=deep)
+
+
+_OneKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _one_key_mapping)
+
+
+def _parse(text, source):
+    try:
+        return yaml.load(text, Loader=_OneKeyLoader)
+    except yaml.YAMLError as e:
+        raise BrandError(f"{source}: not valid YAML ({e})") from None
+
+
 def load(name_or_path, config_path=None):
     p = Path(name_or_path)
     if config_path or not p.suffix:
         p = find(name_or_path, config_path)
-    return _finish(yaml.safe_load(p.read_text()), str(p), p.name.split(".")[0], paths=True)
+    return _finish(_parse(p.read_text(), str(p)), str(p), p.name.split(".")[0], paths=True)
 
 
 def from_text(text, source, name=None):
     """A config from YAML text (an uploaded .yaml or a secret). `source` is shown in place of a path."""
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError as e:
-        raise BrandError(f"{source}: not valid YAML ({e})") from None
-    return _finish(data, source, name)
+    return _finish(_parse(text, source), source, name)
 
 
 def from_mapping(data, source, name=None):
@@ -680,8 +706,8 @@ def _reader_keys(cfg, data, source):
 
 
 def _style_colours(cfg, fields, source):
-    """colour_codes_by_style ({OC style: {OC colour: store code}}) and colour_codes_unsure ([{style: regex, colours:
-    [..]}]), checked and normalised at load; either one binds only a join_key or join_key_alt that uses {colour_code}."""
+    """colour_codes_by_style ({OC style: {OC colour: store code}}) and colour_codes_unsure ([{style: <glob, * and ?
+    only>, colours: [..]}]), checked and normalised at load; either one binds only a join_key or join_key_alt that uses {colour_code}."""
     by, uns = cfg.get("colour_codes_by_style"), cfg.get("colour_codes_unsure")
     if (by is not None or uns is not None) and "colour_code" not in fields:
         raise BrandError(f"{source}: colour_codes_by_style and colour_codes_unsure work on {{colour_code}}, which "

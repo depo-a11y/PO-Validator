@@ -97,3 +97,20 @@ def test_the_two_keys_need_a_join_key_with_a_colour_code():
         tf._brand(join_key="{style} {colour}", colour_codes_unsure=UNSURE)
     assert tf._brand(join_key="{style} {colour}", join_key_alt="{style} {colour_code}",
                      colour_codes_by_style={"ZZ01": {"BLACK": "BW"}})["colour_codes_by_style"] == {"ZZ01": {"BLACK": "BW"}}
+
+
+@pytest.mark.parametrize("text", ["vendor: A\nvendor: B\n",
+                                  "colour_codes_by_style:\n  ZZ01: {BLACK: BK}\n  ZZ01: {WHITE: WH}\n",
+                                  "colour_codes: {BLACK: BK, BLACK: BW}\n"])
+def test_a_key_given_twice_in_one_mapping_is_refused_never_silently_dropped(text, tmp_path):
+    with pytest.raises(brandm.BrandError, match="given twice"):
+        brandm.from_text(text, "test config")
+    p = tmp_path / "zz.local.yaml"
+    p.write_text(text)
+    with pytest.raises(brandm.BrandError, match="given twice"):
+        brandm.load(str(p))
+
+
+def test_the_one_key_loader_still_reads_anchors_merges_and_plain_yaml():
+    data = brandm._parse("a: &x {k: 1}\nb:\n  <<: *x\n  j: 2\nc: [1, 2]\n", "t")
+    assert data == {"a": {"k": 1}, "b": {"k": 1, "j": 2}, "c": [1, 2]}
