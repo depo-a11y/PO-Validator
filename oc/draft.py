@@ -11,7 +11,7 @@ always the OC's; a cart wholesale that differs is reported, never used.
 """
 import collections
 
-from .brand import code_or_none, flag_reason, is_placeholder, norm_colour
+from .brand import code_or_none, flag_reason, is_placeholder, norm_colour, unsure
 from .catalog import TWIN, vendor_key
 from . import cartorder, housestyle
 from . import describe
@@ -204,7 +204,9 @@ def place_unmapped(lines, brand, catalog):
     for l in lines:
         if l.get("flag") or not l.get("unmapped"):
             continue
-        said = f"colour {l['unmapped']!r} has no code in the brand config's colour_codes"
+        said = (f"colour {l['unmapped']!r} on style {l['style']} is one the brand config's colour_codes_unsure leaves "
+                "to a person" if unsure(brand, l["style"], l["unmapped"])
+                else f"colour {l['unmapped']!r} has no code in the brand config's colour_codes")
         if l.get("code_alt"):
             product, note, _ = catalog.match(l["code_alt"], ign)
             if product is not None or note.startswith("AMBIGUOUS"):

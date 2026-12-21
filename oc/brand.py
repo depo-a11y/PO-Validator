@@ -129,6 +129,15 @@ live product of the same style titled in the printed colour as a possible match 
 with no colour, where the join_key needs a colour code, is flagged too. A FLAG row carries its OC line in the OC Line
 column, so complete and reconcile meet the code a person writes there with the line's quantities and price.
 
+For a brand whose store gives one printed colour a different code on some styles (BLACK is BK on most styles but BW
+on black/white sneakers), `colour_codes_by_style` maps an OC style to
+its own `OC colour: store code` lines, tried before colour_codes, so a re-bought style joins its live code (a divergent
+code is a translation, never a correction). `colour_codes_unsure` lists `{style: <glob>, colours: [..]}`, the glob over
+the style as the store keys it (`*` any run, `?` one character, nothing else special: "???FW*"): a line whose style
+matches and whose colour is listed, and which colour_codes_by_style does not cover, gets no code
+from colour_codes and is placed as a colour colour_codes lacks (join_key_alt, else a FLAG row for a person), because
+that colour's code on a new style of that kind is the buyer's call.
+
 For a brand whose colour codes are per style (Represent: Black is 01 on one style, 001 on another), so a colour_codes
 line is a guess: `duplicate_guard` (default false) flags a line whose code is not live while a live product of its
 style is titled in the colour it prints, naming that product (it would be a NEW duplicate of it); and
@@ -137,6 +146,7 @@ gives the guessed code. Both are off unless a config names them.
 """
 import collections
 import copy
+import fnmatch
 import os
 import re
 from collections.abc import Mapping
@@ -170,6 +180,7 @@ OPTIONAL += ["colour_codes_confirmed_new", "title_spelling", "code_prefix"]   # 
 OPTIONAL += ["size_scale"]   # a second size scale printed on some lines (EU thirds), mapped per order gender
 OPTIONAL += ["oc_customer"]   # richemont: the retailer's Customer Number its confirmations must print
 OPTIONAL += ["sku_prefix_from", "season"]   # season: picked per run since 2026-11-16; an old config's is dropped
+OPTIONAL += ["colour_codes_by_style", "colour_codes_unsure"]   # per-style colour codes; colours left to a person
 OPTIONAL += ["export_styles"]   # OC style: the style the brand's order exports print for it (oc/orderexport.py)
 
 KEYS = set(DEFAULTS) | set(REQUIRED) | set(OPTIONAL)
@@ -179,6 +190,7 @@ FIXED = ("otb", "admilano", "adidas", "fog", "thugclub", "joor", "p3m", "sportlu
 FIXED += ("richemont",)   # Richemont's maisons (Azzedine Alaïa)
 FIXED += ("sheet",)   # built-in too: a spreadsheet OC of any layout, read by the brand config's sheet: mapping
 ADAPTERS = FIXED + ("ai",)
+GLOB = re.compile(r"[A-Za-z0-9 ._/*?-]+")   # colour_codes_unsure style: fnmatch's * and ?, never [ ] or a regex
 JOIN_FIELDS = ("style", "fabric", "colour", "colour_code")
 JOIN_TOKEN = re.compile(r"\{(style|fabric|colour|colour_code)\}")
 ALT_TOKEN = re.compile(r"\{(style|style_alt|fabric|colour|colour_code)\}")   # join_key_alt may also use {style_alt}
@@ -482,11 +494,30 @@ def code_for(brand, style, fabric, colour, tpl=None, style_alt=None):
         return None
     vals = dict(style=style, fabric=fabric or "", colour=colour or "", style_alt=style_alt or "")
     if "colour_code" in ALT_TOKEN.findall(tpl):
-        cc = (brand.get("colour_codes") or {}).get(norm_colour(colour))
+        cc = colour_code_of(brand, style, colour)
         if cc is None:
             raise ColourCodeError([str(colour)])
         vals["colour_code"] = cc
     return norm_code(ALT_TOKEN.sub(lambda m: str(vals[m.group(1)]), tpl))
+
+
+def unsure(brand, style, colour):
+    """True when a colour_codes_unsure pattern matches this style and lists this colour (colour_code_of tries the
+    style's own colour_codes_by_style line first)."""
+    c, s = norm_colour(colour), norm_code(style or "")
+    return any(c in r["colours"] and fnmatch.fnmatchcase(s, r["style"]) for r in (brand or {}).get("colour_codes_unsure") or ())
+
+
+def colour_code_of(brand, style, colour):
+    """The store's colour code for an OC line's colour: colour_codes_by_style for its style, else None when
+    colour_codes_unsure leaves it to a person, else colour_codes; None when none gives one."""
+    c, s = norm_colour(colour), norm_code(style or "")
+    own = ((brand or {}).get("colour_codes_by_style") or {}).get(s, {})
+    if c in own:
+        return own[c]
+    if unsure(brand, style, colour):
+        return None
+    return ((brand or {}).get("colour_codes") or {}).get(c)
 
 
 def code_or_none(brand, style, fabric, colour, tpl=None, style_alt=None):
@@ -633,6 +664,7 @@ def _reader_keys(cfg, data, source):
         raise BrandError(f"{source}: join_key uses {{colour_code}} but there is no colour_codes table "
                          "(OC colour: store code, e.g. GREY: GR)")
     cfg["colour_codes"] = {norm_colour(k): str(v).strip() for k, v in codes.items()}
+    _style_colours(cfg, fields, source)
     sizes = cfg.get("size_map") or {}
     if not isinstance(sizes, Mapping) or not all(isinstance(x, (str, int)) and not isinstance(x, bool) and str(x).strip()
                                                  for kv in sizes.items() for x in kv):
@@ -645,6 +677,44 @@ def _reader_keys(cfg, data, source):
         bad = sheet.check_mapping(cfg.get("sheet"), cfg)
         if bad:
             raise BrandError(f"{source}: " + "; ".join(bad))
+
+
+def _style_colours(cfg, fields, source):
+    """colour_codes_by_style ({OC style: {OC colour: store code}}) and colour_codes_unsure ([{style: regex, colours:
+    [..]}]), checked and normalised at load; either one binds only a join_key or join_key_alt that uses {colour_code}."""
+    by, uns = cfg.get("colour_codes_by_style"), cfg.get("colour_codes_unsure")
+    if (by is not None or uns is not None) and "colour_code" not in fields:
+        raise BrandError(f"{source}: colour_codes_by_style and colour_codes_unsure work on {{colour_code}}, which "
+                         "neither join_key nor join_key_alt uses")
+    if by is not None:
+        if not isinstance(by, Mapping) or not all(
+                isinstance(st, (str, int)) and not isinstance(st, bool) and str(st).strip() and isinstance(m, Mapping)
+                and m and all(isinstance(k, (str, int)) and not isinstance(k, bool) and str(k).strip()
+                              and isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip()
+                              for k, v in m.items()) for st, m in by.items()):
+            raise BrandError(f"{source}: colour_codes_by_style maps an OC style to its own 'OC colour: store code' "
+                             f"lines (ZZ0001: {{BLACK: BW}}), got {by!r}")
+        cfg["colour_codes_by_style"] = {norm_code(str(st)): {norm_colour(k): str(v).strip() for k, v in m.items()}
+                                        for st, m in by.items()}
+    if uns is not None:
+        bad = (f"{source}: colour_codes_unsure is a list of {{style: <glob: letters, digits, * and ?>, colours: "
+               f"[<OC colour>, ..]}} "
+               f"(a new style's code for those colours is left to a person), got {uns!r}")
+        if not isinstance(uns, list) or not uns:
+            raise BrandError(bad)
+        out = []
+        for r in uns:
+            if not isinstance(r, Mapping) or set(r) != {"style", "colours"} or not isinstance(r["style"], str) \
+                    or not r["style"].strip() or len(r["style"]) > 200 or not isinstance(r["colours"], list) \
+                    or not r["colours"] or not all(isinstance(c, str) and c.strip() for c in r["colours"]):
+                raise BrandError(bad)
+            if not GLOB.fullmatch(r["style"].strip()):
+                raise BrandError(f"{source}: colour_codes_unsure style {r['style']!r} is a glob of letters, digits, "
+                                 "'-', '.', '/', '_', spaces, '*' (any run) and '?' (one character); no other "
+                                 "pattern characters (a config can be an upload, so it never carries a regular "
+                                 "expression)")
+            out.append({"style": norm_code(r["style"]), "colours": [norm_colour(c) for c in r["colours"]]})
+        cfg["colour_codes_unsure"] = out
 
 
 def _numbers(cfg, source):

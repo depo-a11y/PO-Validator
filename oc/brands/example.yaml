@@ -40,6 +40,10 @@ oc_label: EX                   # the label, for a reader that serves several: ot
 # colour_codes:                # {colour_code}: OC colour (any case) -> store colour code. A line whose colour
 #   GREY: GR                   # is missing here joins by join_key_alt when that code is live (an amber MERGE),
 #   BLACK: BK                  # else is drafted as a FLAG row for a person
+# colour_codes_by_style:       # OC style -> its own 'OC colour: store code' lines, tried before colour_codes (a
+#   ZZ0001: {BLACK: BW}        # style the store codes differently: a re-buy joins its live code)
+# colour_codes_unsure:         # a new style matching the pattern gets no code for these colours from colour_codes:
+#   - {style: "ZZ??FW*", colours: [BLACK]}   # glob: * and ? only; join_key_alt, else a FLAG row for a person
 # colour_codes_live: true      # such a FLAG row names the ONE live product of its style titled in the printed
                                # colour as a possible match, for a person to accept (never merged). Needs a
                                # separator on each side of {colour_code} in join_key. Default false
