@@ -691,3 +691,37 @@ def test_live_the_synthetic_oc_reads_clean(pdf):
     docs, warns, info = ai.read(pdf, _cfg())
     assert otb.gate_problems(docs) == [] and otb.totals(docs)["units"] == 9
     assert info["input_tokens"] > 0 and info["cost_usd"] > 0
+
+
+# ---- bare_dollar: a brand whose OCs print a bare '$' for its cost currency (never global) ---------------------------
+def test_a_bare_dollar_reads_as_the_brands_bare_dollar_currency_and_only_there(pdf, key):
+    data = _mut(lambda d, doc, ls: doc.update(currency="$"))
+    got = ai.read(pdf, _cfg(bare_dollar="eur"), factory=FakeClient(message(data)).factory)[0]
+    assert got[0]["currency"] == "$" and got[0]["lines"] == EXPECTED[0]["lines"]
+    e = _refused(pdf, data)
+    assert ai.CURRENCY_CHECK in [c["Check"] for c in e.checks if c["Result"] == "FAIL"]
+
+
+def test_bare_dollar_never_widens_to_another_sign_or_currency(pdf, key):
+    for cur in ("US$", "A$", "USD", "$$"):
+        fake = FakeClient(message(_mut(lambda d, doc, ls, cur=cur: doc.update(currency=cur))))
+        with pytest.raises(ai.ReadRefused) as e:
+            ai.read(pdf, _cfg(bare_dollar="EUR"), factory=fake.factory)
+        assert ai.CURRENCY_CHECK in [c["Check"] for c in e.value.checks if c["Result"] == "FAIL"], cur
+
+
+@pytest.mark.parametrize("bad", ["USD", "$", 1, ["EUR"], ""])
+def test_bare_dollar_must_be_the_brands_own_cost_currency(bad):
+    with pytest.raises(brandm.BrandError, match="bare_dollar"):
+        _cfg(bare_dollar=bad)
+
+
+def test_the_page_and_the_cart_reader_honour_bare_dollar_too():
+    from oc.util import currency_off
+    docs = [dict(doc="SO-1", currency="$")]
+    assert currency_off(docs, "USD") == ["SO-1 is in $"]
+    assert currency_off(docs, "USD", "USD") == []
+    import inspect
+    from oc import cartorder, service
+    for mod in (service, cartorder):
+        assert 'currency_off(docs, cost_currency(brand_cfg), (brand_cfg or {}).get("bare_dollar"))' in inspect.getsource(mod)

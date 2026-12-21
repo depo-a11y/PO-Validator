@@ -198,7 +198,7 @@ def read_oc(oc_path, brand_cfg, reader=None, ai_factory=None):
         return None, [row] + [_check(GATE_CHECK, "FAIL", p if isinstance(p, NotLayout) or NOT_LAYOUT.search(p)
                                                           else f"{p}. {hint}")
                               for p in problems], None
-    off = currency_off(docs, cost_currency(brand_cfg))
+    off = currency_off(docs, cost_currency(brand_cfg), (brand_cfg or {}).get("bare_dollar"))
     if off:
         return None, [row, _check(CURRENCY_CHECK, "FAIL", currency_detail(off, brand_cfg))], None
     wrong = identity_problems(docs, brand_cfg, oc_path)

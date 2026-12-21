@@ -223,7 +223,7 @@ def read_order(path, brand_cfg):
     except ValueError as e:
         return None, [dict(Check="Linesheet/cart export can be read", Result="FAIL", Detail=str(e))], None
     row = dict(Check=service.READER_CHECK, Result="WARN", Detail=reader_detail(docs[0]))
-    off = currency_off(docs, cost_currency(brand_cfg))
+    off = currency_off(docs, cost_currency(brand_cfg), (brand_cfg or {}).get("bare_dollar"))
     if off:
         return None, [row, dict(Check=service.CURRENCY_CHECK, Result="FAIL",
                                 Detail=service.currency_detail(off, brand_cfg))], None

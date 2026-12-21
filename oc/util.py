@@ -217,10 +217,13 @@ def cost_currency(brand):
     return iso_currency(raw) or str(raw).strip().upper()
 
 
-def currency_off(docs, want):
-    """['SO-1 is in USD', ...] for each document whose currency, normalised, is not `want`."""
+def currency_off(docs, want, bare_dollar=None):
+    """['SO-1 is in USD', ...] for each document whose currency, normalised, is not `want`. A bare '$' names no
+    currency, except under a brand config's `bare_dollar` (the one currency that brand's '$' means)."""
+    def iso(c):
+        return bare_dollar if bare_dollar and str(c or "").strip() == "$" else iso_currency(c)
     return [f"{d['doc']} is in {d.get('currency') or 'no currency the reader could find'}" for d in docs
-            if iso_currency(d.get("currency")) != want]
+            if iso(d.get("currency")) != want]
 
 
 def title_colour(title):

@@ -154,7 +154,7 @@ from pathlib import Path
 
 import yaml
 
-from .util import norm_code, norm_size
+from .util import cost_currency, norm_code, norm_size
 
 BRANDS = Path(__file__).resolve().parent / "brands"
 
@@ -181,6 +181,7 @@ OPTIONAL += ["size_scale"]   # a second size scale printed on some lines (EU thi
 OPTIONAL += ["oc_customer"]   # richemont: the retailer's Customer Number its confirmations must print
 OPTIONAL += ["sku_prefix_from", "season"]   # season: picked per run since 2026-11-16; an old config's is dropped
 OPTIONAL += ["colour_codes_by_style", "colour_codes_unsure"]   # per-style colour codes; colours left to a person
+OPTIONAL += ["bare_dollar"]   # the one currency a bare "$" on this brand's OCs means (never global)
 OPTIONAL += ["export_styles"]   # OC style: the style the brand's order exports print for it (oc/orderexport.py)
 
 KEYS = set(DEFAULTS) | set(REQUIRED) | set(OPTIONAL)
@@ -691,6 +692,12 @@ def _reader_keys(cfg, data, source):
                          "(OC colour: store code, e.g. GREY: GR)")
     cfg["colour_codes"] = {norm_colour(k): str(v).strip() for k, v in codes.items()}
     _style_colours(cfg, fields, source)
+    bare = cfg.get("bare_dollar")
+    if bare is not None and (not isinstance(bare, str) or bare.strip().upper() != cost_currency(cfg)):
+        raise BrandError(f"{source}: bare_dollar names the currency a bare '$' on this brand's OCs is in, and it must be "
+                         f"the brand's cost_currency ({cost_currency(cfg)}), got {bare!r}")
+    if bare is not None:
+        cfg["bare_dollar"] = bare.strip().upper()
     sizes = cfg.get("size_map") or {}
     if not isinstance(sizes, Mapping) or not all(isinstance(x, (str, int)) and not isinstance(x, bool) and str(x).strip()
                                                  for kv in sizes.items() for x in kv):

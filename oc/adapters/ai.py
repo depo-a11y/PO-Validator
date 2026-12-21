@@ -791,7 +791,7 @@ def interpret(data, brand_cfg, pages, tight=None):
                                                    + "; ".join(bad[:12])))
 
     want = cost_currency(brand_cfg)
-    off = currency_off(docs, want)
+    off = currency_off(docs, want, (brand_cfg or {}).get("bare_dollar"))
     if off:
         fails.append(_check(CURRENCY_CHECK, "FAIL", f"{'; '.join(off)}, but the brand's cost currency is {want}. "
                                                     "Check you picked the right brand and document."))
