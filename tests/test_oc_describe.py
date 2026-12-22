@@ -508,6 +508,11 @@ def test_every_type_in_expected_tags_has_an_item_noun():
     assert rests and not [r for r in rests if describe.item_noun(r, "") is None]
 
 
+def test_a_bucket_hat_type_is_a_bucket_hat():
+    assert describe.item_noun("MEN ACCS HATS BUCKET", "Y-3 Bucket Hat in Black") == "bucket hat"
+    assert describe.item_noun("WOMEN ACCS HATS BUCKET", "Logo Bucket Hat in Ecru") == "bucket hat"
+
+
 def test_a_type_without_an_item_noun_gives_no_intro_and_a_red_cell():
     f = dict(code=TOTE, vendor="Acme", title=("Drift Tote in Sand", "catalog", ""), ptype=("", "guess", ""),
              composition=[dict(value="100% Cotton", where="x", source="OC", html=False)], made_in=[], text=[])

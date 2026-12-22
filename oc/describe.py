@@ -52,8 +52,9 @@ GENDERS = ("MEN", "WOMEN", "UNISEX")
 
 # Type without its gender -> the item noun; a tuple is (default, {a word in the title: the noun it means}).
 ITEMS = {
-    "ACCS BELTS": "belt", "ACCS GLOVES": "pair of gloves", "ACCS HATS BEANIES": "beanie", "ACCS HATS CAPS": "cap",
-    "ACCS HATS HATS": "hat", "ACCS HOME": "home piece", "ACCS JEWELRY BRACELETS": "bracelet",
+    "ACCS BELTS": "belt", "ACCS GLOVES": "pair of gloves", "ACCS HATS BEANIES": "beanie",
+    "ACCS HATS BUCKET": "bucket hat", "ACCS HATS CAPS": "cap", "ACCS HATS HATS": "hat", "ACCS HOME": "home piece",
+    "ACCS JEWELRY BRACELETS": "bracelet",
     "ACCS JEWELRY EARRINGS": ("earring", {"earrings": "pair of earrings"}),
     "ACCS JEWELRY PENDANTS & NECKLACES": ("necklace", {"pendant": "pendant"}), "ACCS JEWELRY RINGS": "ring",
     "ACCS KEYRINGS & CHAIN": ("keyring", {"chain": "chain"}), "ACCS LOCKS": "lock", "ACCS PERFUMES": "fragrance",
