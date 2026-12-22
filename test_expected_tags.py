@@ -39,3 +39,10 @@ def test_every_type_appears_in_its_own_tags():
 
 def test_unisex_accs_perfumes_is_a_valid_type():
     assert "UNISEX ACCS PERFUMES" in set(load()["Type"])
+
+
+def test_bucket_hats_are_tagged_like_caps():
+    tags = {r.Type: {t.strip() for t in r.Tags.split(",")} for r in load().itertuples()}
+    for g in ("MEN", "WOMEN"):
+        caps = {t.replace("CAPS", "BUCKET") for t in tags[f"{g} ACCS HATS CAPS"]}
+        assert tags[f"{g} ACCS HATS BUCKET"] == caps
