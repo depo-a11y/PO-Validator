@@ -522,13 +522,13 @@ def test_a_bucket_hat_type_is_a_bucket_hat():
     ("WOMEN CLOTHING DRESSES DENIM", "Denim Dress in Blue", "denim dress"),
     ("WOMEN CLOTHING DRESSES COCKTAIL", "Sequin Cocktail Dress in Gold", "cocktail dress"),
     ("WOMEN CLOTHING DRESSES SUMMER", "Linen Dress in White", "summer dress"),
-    ("WOMEN CLOTHING KNITWEARS DRESSES", "Knit Dress in Black", "knit dress"),
+    ("WOMEN CLOTHING DRESSES KNIT", "Knit Dress in Black", "knit dress"),
 ])
 def test_a_dress_subtype_opens_as_its_dress_and_keeps_a_dress_title_clear(ptype, title, item):
     f = dict(code=TOTE, vendor="Acme", title=(title, "catalog", ""), ptype=(ptype, "catalog", ""),
              composition=[dict(value="100% Cotton", where="x", source="OC", html=False)], made_in=[], text=[])
     d = describe.draft(f, BRAND)
-    assert d["item"] == item and describe.TITLE_MISMATCH not in d["red"]
+    assert d["item"] == item and describe.TITLE_MISMATCH not in d["red"] and describe.type_kind(ptype) == "dress"
 
 
 def test_a_type_without_an_item_noun_gives_no_intro_and_a_red_cell():
