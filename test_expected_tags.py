@@ -46,3 +46,16 @@ def test_bucket_hats_are_tagged_like_caps():
     for g in ("MEN", "WOMEN"):
         caps = {t.replace("CAPS", "BUCKET") for t in tags[f"{g} ACCS HATS CAPS"]}
         assert tags[f"{g} ACCS HATS BUCKET"] == caps
+
+
+def test_dress_subtypes_are_tagged_like_coats_subtypes():
+    tags = {r.Type: [t.strip() for t in r.Tags.split(",")] for r in load().itertuples()}
+    for w in ("MINI", "MIDI", "MAXI", "GOWNS", "PRINTED", "DENIM", "COCKTAIL", "SUMMER"):
+        shearling = [t.replace("COATS", "DRESSES").replace("SHEARLING", w) for t in tags["WOMEN CLOTHING COATS SHEARLING"]]
+        assert tags[f"WOMEN CLOTHING DRESSES {w}"] == shearling
+
+
+def test_knit_dresses_are_tagged_like_cardigans():
+    tags = {r.Type: [t.strip() for t in r.Tags.split(",")] for r in load().itertuples()}
+    cardigans = [t.replace("CARDIGANS", "DRESSES") for t in tags["WOMEN CLOTHING KNITWEARS CARDIGANS"]]
+    assert tags["WOMEN CLOTHING KNITWEARS DRESSES"] == cardigans
