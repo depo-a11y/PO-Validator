@@ -531,23 +531,40 @@ def test_a_dress_subtype_opens_as_its_dress_and_keeps_a_dress_title_clear(ptype,
     assert d["item"] == item and describe.TITLE_MISMATCH not in d["red"] and describe.type_kind(ptype) == "dress"
 
 
-@pytest.mark.parametrize("ptype,title,item,article", [
-    ("WOMEN SHOES BOOTS HEELED", "Leather Heeled Boots in Black", "heeled boot", "a"),
-    ("WOMEN SHOES BOOTS ANKLE", "Suede Ankle Boots in Tan", "ankle boot", "an"),
-    ("WOMEN SHOES BOOTS COMBAT", "Combat Boots in Black", "combat boot", "a"),
-    ("WOMEN SHOES BOOTS CHELSEA", "Chelsea Boots in Brown", "Chelsea boot", "a"),
-    ("WOMEN SHOES BOOTS KNEE-HIGH", "Knee-High Boots in Black", "knee-high boot", "a"),
-    ("WOMEN SHOES BOOTS COWBOY", "Western Boots in Tan", "cowboy boot", "a"),
-    ("MEN SHOES BOOTS ANKLE", "Ankle Boots in Black", "ankle boot", "an"),
-    ("MEN SHOES BOOTS LACE-UP", "Lace-Up Boots in Brown", "lace-up boot", "a"),
-    ("MEN SHOES BOOTS CHELSEA", "Chelsea Boots in Black", "Chelsea boot", "a"),
+@pytest.mark.parametrize("ptype,title,item", [
+    ("WOMEN SHOES BOOTS HEELED", "Leather Heeled Boots in Black", "pair of heeled boots"),
+    ("WOMEN SHOES BOOTS ANKLE", "Suede Ankle Boots in Tan", "pair of ankle boots"),
+    ("WOMEN SHOES BOOTS COMBAT", "Combat Boots in Black", "pair of combat boots"),
+    ("WOMEN SHOES BOOTS CHELSEA", "Chelsea Boots in Brown", "pair of Chelsea boots"),
+    ("WOMEN SHOES BOOTS KNEE-HIGH", "Knee-High Boots in Black", "pair of knee-high boots"),
+    ("WOMEN SHOES BOOTS COWBOY", "Western Boots in Tan", "pair of cowboy boots"),
+    ("MEN SHOES BOOTS ANKLE", "Ankle Boots in Black", "pair of ankle boots"),
+    ("MEN SHOES BOOTS LACE-UP", "Lace-Up Boots in Brown", "pair of lace-up boots"),
+    ("MEN SHOES BOOTS CHELSEA", "Chelsea Boots in Black", "pair of Chelsea boots"),
+    ("WOMEN SHOES HEELS HIGH", "Leather Pumps in Black", "pair of high heels"),
+    ("WOMEN SHOES HEELS MID", "Satin Heels in Ivory", "pair of mid heels"),
+    ("WOMEN SHOES HEELS KITTEN", "Kitten Heel Slingbacks in Black", "pair of kitten heels"),
+    ("WOMEN SHOES MULES", "Leather Mules in Tan", "pair of mules"),
+    ("WOMEN SHOES SLINGBACKS", "Patent Slingbacks in Red", "pair of slingbacks"),
+    ("WOMEN SHOES SANDALS FLAT", "Leather Sandals in Brown", "pair of flat sandals"),
+    ("WOMEN SHOES SANDALS HEELED", "Strappy Heeled Sandals in Gold", "pair of heeled sandals"),
+    ("WOMEN SHOES SANDALS THONG", "Thong Sandals in Black", "pair of thong sandals"),
+    ("WOMEN SHOES MARY JANE", "Leather Mary Janes in Black", "pair of Mary Janes"),
 ])
-def test_a_boot_subtype_opens_as_its_boot_and_keeps_a_boot_title_clear(ptype, title, item, article):
+def test_a_shoe_subtype_opens_as_a_pair_and_keeps_a_shoe_title_clear(ptype, title, item):
     f = dict(code=TOTE, vendor="Acme", title=(title, "catalog", ""), ptype=(ptype, "catalog", ""),
              composition=[dict(value="100% Leather", where="x", source="OC", html=False)], made_in=[], text=[])
     d = describe.draft(f, BRAND)
     assert d["item"] == item and describe.TITLE_MISMATCH not in d["red"] and describe.type_kind(ptype) == "footwear"
-    assert f"is {article} {item}." in describe.render(d)
+    assert f"is a {item}." in describe.render(d)
+
+
+@pytest.mark.parametrize("ptype", ["WOMEN SHOES HEELS HIGH", "WOMEN SHOES HEELS KITTEN", "WOMEN SHOES SLINGBACKS",
+                                   "WOMEN SHOES MULES", "WOMEN SHOES SANDALS THONG", "WOMEN SHOES BOOTS ANKLE"])
+def test_a_shoe_subtype_on_a_bag_title_goes_red(ptype):
+    f = dict(code=TOTE, vendor="Acme", title=("Leather Tote in Black", "catalog", ""), ptype=(ptype, "catalog", ""),
+             composition=[dict(value="100% Leather", where="x", source="OC", html=False)], made_in=[], text=[])
+    assert describe.TITLE_MISMATCH in describe.draft(f, BRAND)["red"]
 
 
 def test_a_type_without_an_item_noun_gives_no_intro_and_a_red_cell():

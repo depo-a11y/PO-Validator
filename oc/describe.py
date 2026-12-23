@@ -109,14 +109,19 @@ ITEMS = {
     "CLOTHING T-SHIRTS TANK TOPS": "tank top", "CLOTHING TANK TOPS": "tank top", "CLOTHING TOPS BLOUSES": "blouse",
     "CLOTHING TOPS POLO": "polo top", "CLOTHING TOPS SHIRTS": "shirt", "CLOTHING TOPS TANK TOP": "tank top",
     "SHOES BALLERINAS": "pair of ballerinas", "SHOES BOOTS": "pair of boots",
-    "SHOES BOOTS ANKLE": "ankle boot", "SHOES BOOTS CHELSEA": "Chelsea boot", "SHOES BOOTS COMBAT": "combat boot",
-    "SHOES BOOTS COWBOY": "cowboy boot", "SHOES BOOTS HEELED": "heeled boot", "SHOES BOOTS KNEE-HIGH": "knee-high boot",
-    "SHOES BOOTS LACE-UP": "lace-up boot",
+    "SHOES BOOTS ANKLE": "pair of ankle boots", "SHOES BOOTS CHELSEA": "pair of Chelsea boots",
+    "SHOES BOOTS COMBAT": "pair of combat boots", "SHOES BOOTS COWBOY": "pair of cowboy boots",
+    "SHOES BOOTS HEELED": "pair of heeled boots", "SHOES BOOTS KNEE-HIGH": "pair of knee-high boots",
+    "SHOES BOOTS LACE-UP": "pair of lace-up boots",
     "SHOES DERBY & OXFORDS": ("pair of derby shoes", {"oxford": "pair of oxford shoes",
                                                       "oxfords": "pair of oxford shoes"}),
-    "SHOES ESPADRILLES": "pair of espadrilles", "SHOES FLATS": "pair of flats", "SHOES LOAFERS": "pair of loafers",
-    "SHOES MARY JANE": "pair of Mary Janes", "SHOES PUMPS": "pair of pumps", "SHOES SANDALS": "pair of sandals",
-    "SHOES SNEAKERS": "pair of sneakers",
+    "SHOES ESPADRILLES": "pair of espadrilles", "SHOES FLATS": "pair of flats",
+    "SHOES HEELS HIGH": "pair of high heels", "SHOES HEELS KITTEN": "pair of kitten heels",
+    "SHOES HEELS MID": "pair of mid heels", "SHOES LOAFERS": "pair of loafers",
+    "SHOES MARY JANE": "pair of Mary Janes", "SHOES MULES": "pair of mules", "SHOES PUMPS": "pair of pumps",
+    "SHOES SANDALS": "pair of sandals", "SHOES SANDALS FLAT": "pair of flat sandals",
+    "SHOES SANDALS HEELED": "pair of heeled sandals", "SHOES SANDALS THONG": "pair of thong sandals",
+    "SHOES SLINGBACKS": "pair of slingbacks", "SHOES SNEAKERS": "pair of sneakers",
 }
 
 # What kind of thing a Type is: a claim about a waist, a leg or a neckline is written only on a kind that has one.
@@ -207,7 +212,8 @@ ITEM_KINDS = {k: kind for kind, words in (
     ("bottom", "pants pnt trousers jeans shorts skirt skirts chinos leggings joggers sweatpants cargos"),
     ("dress", "dress dresses"),
     ("footwear", "sneaker sneakers boot boots sandal sandals loafer loafers shoe shoes pump pumps mule mules ballerina "
-                 "ballerinas flats espadrilles derby derbies oxford oxfords trainer trainers slide slides"),
+                 "ballerinas flats espadrilles derby derbies oxford oxfords trainer trainers slide slides heel heels "
+                 "slingback slingbacks"),
     ("bag", "bag bags tote totes backpack backpacks clutch clutches shopper shoppers"),
     ("accessory", "belt belts cap caps hat hats beanie beanies scarf scarves glove gloves sock socks ring rings "
                   "necklace necklaces bracelet bracelets earring earrings wallet wallets keyring keyrings sunglasses "

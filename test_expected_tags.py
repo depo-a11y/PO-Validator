@@ -72,3 +72,23 @@ def test_boot_subtypes_follow_their_boots_row_tagged_like_the_dress_subtypes():
         for w in subs:
             assert tags[f"{g} SHOES BOOTS {w}"] == ["NEW", g, f"{g} SHOES", f"{g} SHOES BOOTS", f"{g} SHOES BOOTS {w}",
                                                    "SHOES", w, "BOOTS", "FF", f"gender: {g.lower()}"]
+
+
+WOMEN_SHOE_SUBTYPES = {"WOMEN SHOES PUMPS": [("HEELS", "HIGH"), ("HEELS", "MID"), ("HEELS", "KITTEN"), (None, "MULES"),
+                                             (None, "SLINGBACKS")],
+                       "WOMEN SHOES SANDALS": [("SANDALS", "FLAT"), ("SANDALS", "HEELED"), ("SANDALS", "THONG")]}
+
+
+def test_womens_shoe_types_follow_their_anchor_tagged_like_mary_jane_or_the_boot_subtypes():
+    df = load()
+    types = list(df["Type"])
+    tags = {r.Type: [t.strip() for t in r.Tags.split(",")] for r in df.itertuples()}
+    assert tags["WOMEN SHOES MARY JANE"] == ["NEW", "WOMEN", "WOMEN SHOES", "WOMEN SHOES MARY JANE", "SHOES", "MARY JANE",
+                                             "FF", "gender: women"]
+    for anchor, subs in WOMEN_SHOE_SUBTYPES.items():
+        names = [f"WOMEN SHOES {p} {w}" if p else f"WOMEN SHOES {w}" for p, w in subs]
+        i = types.index(anchor)
+        assert types[i + 1:i + 1 + len(names)] == names
+        for (p, w), t in zip(subs, names):
+            mid = [f"WOMEN SHOES {p}", t, "SHOES", w, p] if p else [t, "SHOES", w]
+            assert tags[t] == ["NEW", "WOMEN", "WOMEN SHOES", *mid, "FF", "gender: women"]
