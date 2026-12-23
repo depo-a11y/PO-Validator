@@ -53,3 +53,7 @@ def test_dress_subtypes_are_tagged_like_coats_subtypes():
     for w in ("MINI", "MIDI", "MAXI", "GOWNS", "PRINTED", "DENIM", "COCKTAIL", "SUMMER", "KNIT"):
         shearling = [t.replace("COATS", "DRESSES").replace("SHEARLING", w) for t in tags["WOMEN CLOTHING COATS SHEARLING"]]
         assert tags[f"WOMEN CLOTHING DRESSES {w}"] == shearling
+
+
+def test_knit_dresses_are_no_longer_a_knitwears_type():
+    assert "WOMEN CLOTHING KNITWEARS DRESSES" not in set(load()["Type"])
