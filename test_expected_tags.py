@@ -57,3 +57,18 @@ def test_dress_subtypes_are_tagged_like_coats_subtypes():
 
 def test_knit_dresses_are_no_longer_a_knitwears_type():
     assert "WOMEN CLOTHING KNITWEARS DRESSES" not in set(load()["Type"])
+
+
+BOOTS = {"WOMEN": ["HEELED", "ANKLE", "COMBAT", "CHELSEA", "KNEE-HIGH", "COWBOY"], "MEN": ["ANKLE", "LACE-UP", "CHELSEA"]}
+
+
+def test_boot_subtypes_follow_their_boots_row_tagged_like_the_dress_subtypes():
+    df = load()
+    types = list(df["Type"])
+    tags = {r.Type: [t.strip() for t in r.Tags.split(",")] for r in df.itertuples()}
+    for g, subs in BOOTS.items():
+        i = types.index(f"{g} SHOES BOOTS")
+        assert types[i + 1:i + 1 + len(subs)] == [f"{g} SHOES BOOTS {w}" for w in subs]
+        for w in subs:
+            assert tags[f"{g} SHOES BOOTS {w}"] == ["NEW", g, f"{g} SHOES", f"{g} SHOES BOOTS", f"{g} SHOES BOOTS {w}",
+                                                   "SHOES", w, "BOOTS", "FF", f"gender: {g.lower()}"]
