@@ -1481,8 +1481,8 @@ MUTANTS = [
      '        return True', "stoneisland resolve: any title taken as saying the class"),
     ("oc/resolve.py", '                if len(kinds) > 1 and strict:', '                if False:',
      "stoneisland resolve: disputing siblings give a Type under type_backed_only"),
-    ("oc/resolve.py", '                if r["type"] in self.types and (level == "fabric" or self.says_class(r.get("title"), product_class)):',
-     '                if r["type"] in self.types:', "stoneisland resolve: a past-PO product of another fabric taken whatever its title"),
+    ("oc/resolve.py", '                if (level == "fabric" or self.says_class(r.get("title"), product_class)) and self._usable(r["type"], where):',
+     '                if self._usable(r["type"], where):', "stoneisland resolve: a past-PO product of another fabric taken whatever its title"),
     ("oc/resolve.py", '        return re.sub(rf"^(?:{pre})", "", code) if pre else code', '        return code',
      "stoneisland resolve: the season prefix not read off"),
     ("oc/draft.py", ' + _archived_rows(pending, R) + _type_fallback_rows(R)', ' + _type_fallback_rows(R)',
@@ -1725,7 +1725,7 @@ MUTANTS += [   # register row oc-tool-season-picker-and-derived-prefix: the seas
     ("oc/service.py", "        brand_cfg = dict(brand_cfg, season=finalizem.po_season(po_path))",
      '        brand_cfg = dict(brand_cfg, season="")', "service: a step-2 run is not named for the PO's season"),
     # the draft
-    ("oc/draft.py", "            sku, s_, why = R.next_sku(sku_gender(ptype))", "            sku, s_, why = R.next_sku()",
+    ("oc/draft.py", "            sku, s_, why = R.next_sku(sku_gender(ptype or R.type_was.get(code)))", "            sku, s_, why = R.next_sku()",
      "draft: a NEW SKU ignores the product's gender"),
     ("oc/draft.py", "                    sku, s, why = R.next_sku(sku_gender(ptype))", "                    sku, s, why = R.next_sku()",
      "draft: a new size on a live product ignores its gender"),
@@ -3385,6 +3385,38 @@ MUTANTS += [   # sheet drop_tail: a style printed with the row's own colour appe
      "drop_tail: its header not required of the file"),
     ("oc/adapters/sheet.py", '            and (isinstance(v.get("drop_tail"), str) and v["drop_tail"].strip() if "drop_tail" in v else True)\n', '',
      "drop_tail: any value accepted at load"),
+]
+
+
+MUTANTS += [   # a general Type the store has split or sorted again is never written on a NEW line
+    ("oc/resolve.py", '    return {" ".join(w[:n]) for w in (t.split(" ") for t in types) for n in range(1, len(w))} & types',
+     '    return set()', "split Types: no family is split"),
+    ("oc/resolve.py", '        if t in self.split or (t in RESORTED and not live):', '        if t in self.split:',
+     "split Types: an archived PUMPS or a past PO's counts"),
+    ("oc/resolve.py", '        if t in self.split or (t in RESORTED and not live):', '        if t in self.split or t in RESORTED:',
+     "split Types: a live PUMPS does not count"),
+    ("oc/resolve.py", '({p[\'code\']})", p["status"].upper() != "ARCHIVED")]', '({p[\'code\']})", True)]',
+     "split Types: an archived sibling read as live"),
+    ("oc/resolve.py", '        if t and (self._old is None or _type_group(t) == _type_group(self._old[0])):', '        if t:',
+     "split Types: a hoodie's Type after a dress's old one"),
+    ("oc/resolve.py", '    return w[:2] if w[1:2] == ["SHOES"] else w[:3]', '    return w[:3]',
+     "split Types: an old pump never a slingback"),
+    ("oc/resolve.py", '        self._old = None\n        t, src, why = self._product_type', '        t, src, why = self._product_type',
+     "split Types: the last line's old Type carried over"),
+    ("oc/resolve.py", '        self.type_was[code] = old\n', '', "split Types: the old Type not kept"),
+    ("oc/resolve.py", """and self._usable(t, f"style family {fam}, titled '{words.title()}',", on_sale(t)):""", 'and True:',
+     "split Types: the title match gives an old Type"),
+    ("oc/resolve.py", 'and self._usable(t, f"style family {fam} ({n} of {sum(cnt.values())} products)", on_sale(t)):', 'and True:',
+     "split Types: the family vote gives an old Type"),
+    ("oc/resolve.py", '            return any(p["type"] == t and p["status"].upper() != "ARCHIVED" for p in live)', '            return True',
+     "split Types: a family of archived pumps counts"),
+    ("oc/resolve.py", '            if self._usable(t, f"{where} in the brand table", live=True):', '            if t in self.types:',
+     "split Types: a brand table gives an old Type"),
+    ("oc/resolve.py", '        ptype = ptype or self.type_was.get(code, "")   # a blank Type still says what the product is\n', '',
+     "split Types: a blank Type has no size run"),
+    ("oc/resolve.py", '        return [ptype] if top is None else sorted(t for t in self.types if (t + " ").startswith(top + " "))',
+     '        return [ptype]', "split Types: a subtype loses the old seasons' size runs"),
+    ("oc/draft.py", ' + _type_was_rows(R)', '', "split Types: a blank Type not warned"),
 ]
 
 

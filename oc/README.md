@@ -226,6 +226,15 @@ What the draft takes from the cart, shaded amber with the cart's session and row
 Where the live same style+fabric product says the same thing, the cell stays green. The product-name part of a
 new title still comes from the catalog (same style+fabric, then same style), else the class name in red.
 
+A general Type the store has split is never written on a NEW row. Which ones are split comes from
+`expected_tags.xlsx` itself: `WOMEN SHOES BOOTS` is split once `WOMEN SHOES BOOTS ANKLE` has a row, so a new subtype
+needs only its row and its item noun (`oc/describe.py`). A live product, an ARCHIVED one, a past PO, the family vote
+or a brand table still on the general Type is passed over, and the next evidence is taken only when it is the same
+kind of product; with none, the cell is blank and a WARN names the old Type and the subtypes to choose from. The
+SKU prefix and the size run still come from the old Type. A family sorted into Types named beside it (PUMPS into
+HEELS, MULES and SLINGBACKS) cannot be told from the file: it is listed in `RESORTED` (`oc/resolve.py`), and there
+only a product still live under the old name counts.
+
 Never from the cart: quantities and wholesale. Its Sugg. Retail is a NEW product's price only when nonzero and the
 cart's Currency is AUD (OTB sends 0, in EUR), and a Wholesale that differs from the OC is an INFO check. Coverage checks: OC codes not in the cart and cart codes not on the OC
 (INFO, with counts), and a cart sharing no code with the OC is a FAIL (wrong cart).

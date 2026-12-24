@@ -91,6 +91,27 @@ def vote_key(brand):
     return key
 
 
+# General Types whose products were sorted again into Types named beside them, not under them (PUMPS into HEELS,
+# MULES and SLINGBACKS; FLATS into BALLERINAS; HATS into BUCKET and CAPS), so expected_tags cannot tell. The name is
+# still right for some products: a live one carrying it was looked at, an ARCHIVED one or a past PO was not.
+RESORTED = frozenset({"WOMEN SHOES PUMPS", "WOMEN SHOES FLATS", "WOMEN ACCS HATS HATS", "MEN ACCS HATS HATS"})
+
+
+def split_types(types):
+    """The general Types the store has split: those another registered Type goes on from ('WOMEN SHOES BOOTS' once
+    'WOMEN SHOES BOOTS ANKLE' is there). A Type meant to stay beside others is named beside them, not above them
+    ('... T-SHIRTS SHORT SLEEVE' has no '... T-SHIRTS')."""
+    types = set(types)
+    return {" ".join(w[:n]) for w in (t.split(" ") for t in types) for n in range(1, len(w))} & types
+
+
+def _type_group(t):
+    """What a Type is, whatever its subtype: all WOMEN SHOES together (a pump may now be a mule), else the first
+    three words (WOMEN CLOTHING DRESSES)."""
+    w = t.split(" ")
+    return w[:2] if w[1:2] == ["SHOES"] else w[:3]
+
+
 class Resolver:
     def __init__(self, brand, catalog, history, tag_lookup, oc_lines=None, cart=None, exports=None):
         self.b = brand
@@ -98,6 +119,9 @@ class Resolver:
         self.cat = catalog
         self.hist = history
         self.types = set(t for t in tag_lookup if t and t != "nan")
+        self.split = split_types(self.types)
+        self.type_was = {}                 # code -> the split or re-sorted general Type its evidence still carries
+        self._old = None                   # (that Type, where), the first one the running product_type passed over
         self.type_fallbacks = []           # (code, the Type taken, why): a Type no live or past-PO sibling gave
         self.type_disputes = []            # (code, level label, the Types siblings carry, the Type taken, its season)
         self.oc = {}                       # code -> OC line (with doc)
@@ -327,10 +351,41 @@ class Resolver:
         return best[1] if best else None
 
     # ---- type ---------------------------------------------------------------
+    def _usable(self, t, where, live=False):
+        """Whether evidence carrying Type `t` may give a NEW line that Type: never one the store has split, and a
+        RESORTED one only from a live product. The first one passed over is kept for the blank cell's note."""
+        if t not in self.types:
+            return False
+        if t in self.split or (t in RESORTED and not live):
+            self._old = self._old or (t, where)
+            return False
+        return True
+
     def product_type(self, code, product_class, gender):
+        """(Type, source, why) of a NEW line. Evidence on an old general Type (_usable) is passed over, and what is
+        found after it must be the same kind of thing (_type_group), else the cell is blank with the old Type named
+        (Colwyn: "leave empty if unsure")."""
+        self._old = None
+        t, src, why = self._product_type(code, product_class, gender)
+        if t and (self._old is None or _type_group(t) == _type_group(self._old[0])):
+            if self._fell_back:
+                self.type_fallbacks.append((code, t, why))
+            return t, src, why
+        if self._old is None:
+            return t, src, why
+        old, where = self._old
+        self.type_was[code] = old
+        subs = sorted(x[len(old) + 1:] for x in self.types if x.startswith(old + " "))
+        said = f"the store has split it into {', '.join(subs)}" if subs else "its products were sorted again"
+        return "", "guess", (f"left blank for the buyer: {where} is on the old Type {old}, and {said}"
+                             + (f"; {why} says {t}, another kind of product" if t else ""))
+
+    def _product_type(self, code, product_class, gender):
+        self._fell_back = False
         strict = self.b.get("type_backed_only")
         for level, label in (("fabric", "same style+fabric"), ("style", "same style")):
-            typed = [p for p in self.siblings(code, level, product_class) if p["type"] in self.types]
+            typed = [p for p in self.siblings(code, level, product_class) if self._usable(
+                p["type"], f"{label}: {p['title']} ({p['code']})", p["status"].upper() != "ARCHIVED")]
             if typed:
                 kinds = sorted({p["type"] for p in typed})
                 if len(kinds) > 1 and strict:
@@ -345,12 +400,11 @@ class Resolver:
                 return p["type"], "catalog", (f"{label}: {p['title']} ({p['code']}, {p.get('season') or 'no season'}); "
                                               f"siblings disagree ({', '.join(kinds)}): the newest season's Type")
             for r in self.history_siblings(code, level):
-                if r["type"] in self.types and (level == "fabric" or self.says_class(r.get("title"), product_class)):
-                    return r["type"], "history", f"{label} in {r['season']} PO: {r['title']}"
-        t, src, why = self._type_fallback(code, product_class, gender)
-        if t:
-            self.type_fallbacks.append((code, t, why))
-        return t, src, why
+                where = f"{label} in {r['season']} PO: {r['title']}"
+                if (level == "fabric" or self.says_class(r.get("title"), product_class)) and self._usable(r["type"], where):
+                    return r["type"], "history", where
+        self._fell_back = True
+        return self._type_fallback(code, product_class, gender)
 
     def _type_fallback(self, code, product_class, gender):
         """A Type no sibling gives: live products of the style family titled with the line's own product class
@@ -362,13 +416,17 @@ class Resolver:
         style, body, _ = split_code(code)
         fam = style[:5]
         live = [p for p in self.family(fam) if p["type"] in self.types]
+
+        def on_sale(t):
+            return any(p["type"] == t and p["status"].upper() != "ARCHIVED" for p in live)
         strict = self.b.get("type_backed_only")
         for words in class_words(product_class) if strict else ():
             said = re.compile(rf"(?i)(?<!\w){re.escape(words)}s?(?!\w)")
             cnt = collections.Counter(p["type"] for p in live if said.search(p["title"] or ""))
             if cnt:
                 (t, n), = cnt.most_common(1)
-                if n >= TITLE_MATCH_MIN and n / sum(cnt.values()) >= 0.8 and (gender is None or t.startswith(gender + " ")):
+                if n >= TITLE_MATCH_MIN and n / sum(cnt.values()) >= 0.8 and (gender is None or t.startswith(gender + " ")) \
+                        and self._usable(t, f"style family {fam}, titled '{words.title()}',", on_sale(t)):
                     return t, "rule", (f"style family {fam}: {t} on {n} of {sum(cnt.values())} live products "
                                           f"titled '{words.title()}'" + self._cart_says(code, t, gender))
         cnt = collections.Counter()
@@ -379,17 +437,19 @@ class Resolver:
         if cnt:
             (t, n), = cnt.most_common(1)
             share = n / sum(cnt.values())
-            if share >= 0.6 and (gender is None or t.startswith(gender + " ")):
+            if share >= 0.6 and (gender is None or t.startswith(gender + " ")) \
+                    and self._usable(t, f"style family {fam} ({n} of {sum(cnt.values())} products)", on_sale(t)):
                 return t, "history", f"style family {fam}: {t} on {n} of {sum(cnt.values())} products" \
                     + self._cart_says(code, t, gender)
         pc = (product_class or "").strip().upper()
         g = gender or self.b["default_gender"]
-        t, rest = self._table_type(self.b["product_class_types"].get(pc), g)
+        t, rest = self._table_type(self.b["product_class_types"].get(pc), g, f"product class '{product_class}'")
         if t:
             return t, "rule", f"product class '{product_class}' -> {rest} (brand table, gender {g})"
         row = self.cart_row(code)
         if row and row["subcategory"]:
-            t, rest = self._table_type(self.b.get("subcategory_types", {}).get(row["subcategory"].upper()), g)
+            t, rest = self._table_type(self.b.get("subcategory_types", {}).get(row["subcategory"].upper()), g,
+                                       f"Subcategory '{row['subcategory']}'")
             if t:
                 return t, self.src(row), self.cart_why(row, f"Subcategory '{row['subcategory']}' -> {rest} "
                                                      f"(brand subcategory_types, gender {g})")
@@ -398,7 +458,8 @@ class Resolver:
                 return t, self.src(row), self.cart_why(row, f"Subcategory '{row['subcategory']}' read as product class "
                                                      f"'{cls}' -> {rest} (brand product_class_types, gender {g})")
         if row and row.get("category"):   # an order export's Category ('BALLERINAS'), after its Subcategory
-            t, rest = self._table_type(self.b.get("subcategory_types", {}).get(row["category"].upper()), g)
+            t, rest = self._table_type(self.b.get("subcategory_types", {}).get(row["category"].upper()), g,
+                                       f"Category '{row['category']}'")
             if t:
                 return t, self.src(row), self.cart_why(row, f"Category '{row['category']}' -> {rest} "
                                                             f"(brand subcategory_types, gender {g})")
@@ -428,17 +489,18 @@ class Resolver:
         'Sportsjackets' and 'Ballet Shoes' where its OCs print SPORTSJACKET and BALLET SHOE."""
         sub = subcategory.strip().upper()
         for cls in dict.fromkeys((sub, sub[:-1] if sub.endswith("S") else sub)):
-            t, rest = self._table_type(self.b["product_class_types"].get(cls), gender)
+            t, rest = self._table_type(self.b["product_class_types"].get(cls), gender, f"cart '{subcategory}'")
             if t:
                 return t, rest, cls
         return None, None, None
 
-    def _table_type(self, entry, gender):
+    def _table_type(self, entry, gender, where="the brand table"):
         """A brand-table entry is a Type without gender, a list of them (first valid
-        for the gender wins), or a full Type starting with MEN/WOMEN/UNISEX."""
+        for the gender wins), or a full Type starting with MEN/WOMEN/UNISEX. A split general Type is passed over
+        (_usable); a RESORTED one stands, since the table says it on purpose."""
         for rest in ([entry] if isinstance(entry, str) else entry or []):
             t = rest if rest.split(" ", 1)[0] in GENDERS else f"{gender} {rest}"
-            if t in self.types:
+            if self._usable(t, f"{where} in the brand table", live=True):
                 return t, rest
         return None, None
 
@@ -484,6 +546,14 @@ class Resolver:
             row, f"Name '{row['style_name']}' in house style, Season {row.get('season_raw') or '(blank)'}")
 
     # ---- sizes --------------------------------------------------------------
+    def _size_kin(self, ptype):
+        """The Types whose past size runs fit a product of `ptype`: a split general Type and all its subtypes run
+        alike, and the old seasons are on the general one; any other Type only itself."""
+        if not ptype:
+            return []
+        top = next((g for g in sorted(self.split) if (ptype + " ").startswith(g + " ")), None)
+        return [ptype] if top is None else sorted(t for t in self.types if (t + " ").startswith(top + " "))
+
     def size_run(self, code, ordered, ptype):
         ordered = set(sort_sizes(ordered))
         for level, label in (("fabric", "same style+fabric"), ("style", "same style")):
@@ -492,14 +562,16 @@ class Resolver:
             if run:
                 return sort_sizes(run | ordered), "catalog", \
                     f"{label}: sizes stocked across {len(live)} live product(s) ({live[0]['title']}...)"
-        runs = self.hist.runs_for_type(ptype) if ptype else collections.Counter()
+        ptype = ptype or self.type_was.get(code, "")   # a blank Type still says what the product is
+        kin = self._size_kin(ptype)
+        runs = sum((self.hist.runs_for_type(t) for t in kin), collections.Counter())
         fits = [(n, r) for r, n in runs.items() if ordered <= set(r)]
         if fits:
             n, r = max(fits, key=lambda t: (t[0], len(t[1])))
             return sort_sizes(r), "history", f"most common {ptype} run holding the ordered sizes ({n} past products)"
         cat_runs = collections.Counter()
         for p in self.cat.products.values():
-            if p["type"] == ptype and p["status"].upper() != "ARCHIVED":
+            if p["type"] in kin and p["status"].upper() != "ARCHIVED":
                 cat_runs[tuple(sort_sizes(v["size"] for v in p["variants"]))] += 1
         fits = [(n, r) for r, n in cat_runs.items() if ordered <= set(r)]
         if fits:

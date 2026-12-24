@@ -570,7 +570,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
     _lead_style_numbers(pending, brand)
     _dedupe_titles(pending, R, brand, checks)
     housestyle.mark_live_titles(pending, catalog, checks)
-    checks += _placeholder_body_rows(pending) + _archived_rows(pending, R) + _type_fallback_rows(R) + _type_dispute_rows(R) + _colour_letter_rows(
+    checks += _placeholder_body_rows(pending) + _archived_rows(pending, R) + _type_fallback_rows(R) + _type_dispute_rows(R) + _type_was_rows(R) + _colour_letter_rows(
         pending, R, {norm_code(c) for c in brand.get("colour_codes_confirmed_new") or ()})
     checks += describe.run(pending, R, describer)
     for n in pending:
@@ -608,7 +608,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
                 cell(row, "Option2 Value", size, *(("rule", l["size_notes"][size]) if size in l["size_notes"] else
                                                    ("OC", "ordered size") if size in l["sizes_norm"] else
                                                    (run_src, run_why)))
-            sku, s_, why = R.next_sku(sku_gender(ptype))
+            sku, s_, why = R.next_sku(sku_gender(ptype or R.type_was.get(code)))
             cell(row, "Variant SKU", sku, s_, why)
             cell(row, "Variant Price", price, p_src, p_why)
             compare = f"={PRICE_COL}{len(rows) + 2}"   # this row's Variant Price, so a typed price is copied
@@ -858,6 +858,14 @@ def _type_fallback_rows(R):
                         + ". No sibling carries a Type: check each")] if R.type_fallbacks else []
 
 
+def _type_was_rows(R):
+    """WARN naming each NEW product left without a Type because what backs it is on a split or re-sorted one."""
+    return [dict(Check=TYPE_WAS_CHECK, Result="WARN",
+                 Detail=f"{len(R.type_was)} NEW product(s): " + "; ".join(
+                     f"{code}: was {t}" for code, t in sorted(R.type_was.items()))
+                        + ". Pick the subtype for each")] if R.type_was else []
+
+
 def _placeholder_body_rows(pending):
     """WARN naming each NEW product whose Body HTML would say 'Made in -' or carry a placeholder composition."""
     hit = []
@@ -932,6 +940,7 @@ LEAD_NUMBER = re.compile(r"^(?=[A-Z0-9]*\d)[A-Z0-9]{4,}\s+", re.I)   # a title's
 TYPE_DISPUTE_CHECK = "NEW Type where live siblings disagree"
 ARCHIVED_CHECK = "NEW line is not an ARCHIVED product"
 TYPE_FALLBACK_CHECK = "NEW Type not from a live or past-PO sibling"
+TYPE_WAS_CHECK = "NEW Type left blank: the store split or re-sorted it"
 PLACEHOLDER_BODY_CHECK = "NEW Body HTML has a composition and a country of origin"
 COLOUR_LETTER_CHECK = "NEW colour code differs from a live one by its first letter only"
 
