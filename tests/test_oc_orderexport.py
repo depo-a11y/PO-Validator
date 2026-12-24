@@ -17,7 +17,7 @@ SEASON = "S/S 99"
 BRAND = dict({k: v for k, v in base.BRAND.items() if k != "oc_label"}, vendor="TEST ATELIER", season=SEASON,
              join_key="{style} {colour}", product_class_types={},
              subcategory_types={"BALLERINAS": "SHOES BALLERINAS", "PANTALON / TROUSER": "CLOTHING PANTS TROUSERS",
-                                "SHOULDER BAG": "BAGS SHOULDER BAGS", "MULE": "SHOES SANDALS"},
+                                "SHOULDER BAG": "BAGS SHOULDER BAGS", "MULE": "SHOES MULES"},
              colour_families={"BLACK": ["black", "noir"], "BEIGE": ["beige"], "WHITE": ["white", "blanc"]},
              _name="atelier", _path="test config")
 
@@ -336,8 +336,8 @@ def test_an_export_category_maps_a_type_its_subcategory_does_not(tmp_path, oc_st
     oc_stub["docs"] = _docs([dict(OC_LINES[0])])
     _, review, _ = draft(tmp_path, paths=[path])
     x = cells(review, FLATS, "Type")
-    assert set(x["Value"]) == {"WOMEN SHOES SANDALS"} and set(x["Source"]) == {EXPORT}
-    assert all("Category 'MULE' -> SHOES SANDALS (brand subcategory_types, gender WOMEN)" in w for w in x["Why"])
+    assert set(x["Value"]) == {"WOMEN SHOES MULES"} and set(x["Source"]) == {EXPORT}
+    assert all("Category 'MULE' -> SHOES MULES (brand subcategory_types, gender WOMEN)" in w for w in x["Why"])
     _, review, _ = draft(tmp_path, brand=dict(BRAND, subcategory_types={}), paths=[path])
     (why,) = set(cells(review, FLATS, "Type")["Why"])
     assert "Subcategory 'HEEL MULES' or Category 'MULE' (MAIN-SHOES.xlsx row 2 (99S))" in why
