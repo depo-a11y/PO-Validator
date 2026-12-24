@@ -111,6 +111,23 @@ def test_the_family_vote_never_gives_an_old_type_and_keeps_counting_it(tmp_path)
     assert _type(_R(tmp_path, [(f"Z60000{i}ZP001 ZC001", SNEAKER) for i in range(2, 6)]))[0] == SNEAKER   # as before
 
 
+def test_the_family_vote_never_picks_a_subtype(tmp_path):
+    """A style family is what a brand calls all its dresses, so its MIDIs say 'a dress', not 'a midi' (leave-one-out
+    over the live brands, 2026-12-24: as often wrong as right)."""
+    R = _R(tmp_path, [(f"Z60000{i}ZP001 ZC001", MIDI) for i in range(2, 6)],
+           product_class_types={"MAXI DRESS": "CLOTHING DRESSES MAXI"})
+    t, src, why = _type(R)
+    assert (t, src) == ("", "guess") and MIDI in why and "style family Z6000" in why and "MAXI, MIDI, MINI" in why
+    assert R.type_was[NEW] == DRESS   # its SKU prefix and size run
+    assert _type(R, pclass="MAXI DRESS")[0] == DRESS + " MAXI"   # the brand table still answers
+
+
+def test_an_old_type_ranked_below_the_sibling_taken_changes_nothing(tmp_path):
+    products = [("Z600001ZP001 ZC001", HOODIE), ("Z600001ZP001 ZC002", DRESS, "Archived")]
+    R = _R(tmp_path, products)
+    assert _type(R)[:2] == (HOODIE, "catalog") and not R.type_was
+
+
 def test_a_title_match_never_gives_an_old_type(tmp_path):
     fam = [(f"Z60000{i}ZP001 ZC001", BOOTS, "Active", f"Test Boot {i} in Black") for i in range(2, 6)]
     t, _, why = _type(_R(tmp_path, fam, type_backed_only=True), pclass="BOOT")

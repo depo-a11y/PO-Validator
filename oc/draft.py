@@ -860,10 +860,10 @@ def _type_fallback_rows(R):
 
 
 def _type_was_rows(R):
-    """WARN naming each NEW product left without a Type because what backs it is on a split or re-sorted one."""
+    """WARN naming each NEW product left without a Type because its evidence says only a split or re-sorted one."""
     return [dict(Check=TYPE_WAS_CHECK, Result="WARN",
                  Detail=f"{len(R.type_was)} NEW product(s): " + "; ".join(
-                     f"{code}: was {t}" for code, t in sorted(R.type_was.items()))
+                     f"{code}: {t}" for code, t in sorted(R.type_was.items()))
                         + ". Pick the subtype for each")] if R.type_was else []
 
 

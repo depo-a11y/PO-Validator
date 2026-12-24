@@ -121,7 +121,7 @@ class Resolver:
         self.types = set(t for t in tag_lookup if t and t != "nan")
         self.split = split_types(self.types)
         self.type_was = {}                 # code -> the split or re-sorted general Type its evidence still carries
-        self._old = None                   # (that Type, where), the first one the running product_type passed over
+        self._old = None                   # (that Type, what said it), the first the running product_type passed over
         self.type_fallbacks = []           # (code, the Type taken, why): a Type no live or past-PO sibling gave
         self.type_disputes = []            # (code, level label, the Types siblings carry, the Type taken, its season)
         self.oc = {}                       # code -> OC line (with doc)
@@ -351,15 +351,20 @@ class Resolver:
         return best[1] if best else None
 
     # ---- type ---------------------------------------------------------------
-    def _usable(self, t, where, live=False):
+    def _usable(self, t, where, live=False, note=True):
         """Whether evidence carrying Type `t` may give a NEW line that Type: never one the store has split, and a
         RESORTED one only from a live product. The first one passed over is kept for the blank cell's note."""
         if t not in self.types:
             return False
         if t in self.split or (t in RESORTED and not live):
-            self._old = self._old or (t, where)
+            if note:
+                self._old = self._old or (t, f"{where} is on the old Type {t}")
             return False
         return True
+
+    def _general(self, t):
+        """The split general Type `t` is a subtype of, or None."""
+        return next((g for g in sorted(self.split) if t.startswith(g + " ")), None)
 
     def product_type(self, code, product_class, gender):
         """(Type, source, why) of a NEW line. Evidence on an old general Type (_usable) is passed over, and what is
@@ -373,19 +378,22 @@ class Resolver:
             return t, src, why
         if self._old is None:
             return t, src, why
-        old, where = self._old
+        old, what = self._old
         self.type_was[code] = old
         subs = sorted(x[len(old) + 1:] for x in self.types if x.startswith(old + " "))
         said = f"the store has split it into {', '.join(subs)}" if subs else "its products were sorted again"
-        return "", "guess", (f"left blank for the buyer: {where} is on the old Type {old}, and {said}"
+        return "", "guess", (f"left blank for the buyer: {what}, and {said}"
                              + (f"; {why} says {t}, another kind of product" if t else ""))
 
     def _product_type(self, code, product_class, gender):
         self._fell_back = False
         strict = self.b.get("type_backed_only")
         for level, label in (("fabric", "same style+fabric"), ("style", "same style")):
-            typed = [p for p in self.siblings(code, level, product_class) if self._usable(
-                p["type"], f"{label}: {p['title']} ({p['code']})", p["status"].upper() != "ARCHIVED")]
+            typed = []
+            for p in self.siblings(code, level, product_class):   # best first: an old Type after a good one is no news
+                if self._usable(p["type"], f"{label}: {p['title']} ({p['code']})", p["status"].upper() != "ARCHIVED",
+                                note=not typed):
+                    typed.append(p)
             if typed:
                 kinds = sorted({p["type"] for p in typed})
                 if len(kinds) > 1 and strict:
@@ -437,8 +445,12 @@ class Resolver:
         if cnt:
             (t, n), = cnt.most_common(1)
             share = n / sum(cnt.values())
-            if share >= 0.6 and (gender is None or t.startswith(gender + " ")) \
-                    and self._usable(t, f"style family {fam} ({n} of {sum(cnt.values())} products)", on_sale(t)):
+            where = f"style family {fam} ({n} of {sum(cnt.values())} products)"
+            if share < 0.6 or not (gender is None or t.startswith(gender + " ")):
+                pass
+            elif self._general(t):   # a family holds every dress of the brand: it says a dress, never which
+                self._old = self._old or (self._general(t), f"{where} is mostly {t}, too little to pick a subtype on")
+            elif self._usable(t, where, on_sale(t)):
                 return t, "history", f"style family {fam}: {t} on {n} of {sum(cnt.values())} products" \
                     + self._cart_says(code, t, gender)
         pc = (product_class or "").strip().upper()
@@ -551,7 +563,7 @@ class Resolver:
         alike, and the old seasons are on the general one; any other Type only itself."""
         if not ptype:
             return []
-        top = next((g for g in sorted(self.split) if (ptype + " ").startswith(g + " ")), None)
+        top = ptype if ptype in self.split else self._general(ptype)
         return [ptype] if top is None else sorted(t for t in self.types if (t + " ").startswith(top + " "))
 
     def size_run(self, code, ordered, ptype):

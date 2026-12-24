@@ -230,7 +230,8 @@ A general Type the store has split is never written on a NEW row. Which ones are
 `expected_tags.xlsx` itself: `WOMEN SHOES BOOTS` is split once `WOMEN SHOES BOOTS ANKLE` has a row, so a new subtype
 needs only its row and its item noun (`oc/describe.py`). A live product, an ARCHIVED one, a past PO, the family vote
 or a brand table still on the general Type is passed over, and the next evidence is taken only when it is the same
-kind of product; with none, the cell is blank and a WARN names the old Type and the subtypes to choose from. The
+kind of product; the family vote never picks a
+subtype. With nothing left, the cell is blank and a WARN names the old Type and the subtypes to choose from. The
 SKU prefix and the size run still come from the old Type. A family sorted into Types named beside it (PUMPS into
 HEELS, MULES and SLINGBACKS) cannot be told from the file: it is listed in `RESORTED` (`oc/resolve.py`), and there
 only a product still live under the old name counts.
