@@ -236,6 +236,10 @@ SKU prefix and the size run still come from the old Type. A family sorted into T
 HEELS, MULES and SLINGBACKS) cannot be told from the file: it is listed in `RESORTED` (`oc/resolve.py`), and there
 only a product still live under the old name counts.
 
+`custom.sub_category`, which Farfetch is sent, keeps the general word for a subtype of a split family: `DRESSES` for
+`WOMEN CLOTHING DRESSES MIDI`. Type and tags stay specific, and the size scale reads the whole Type
+(`sub_category`, `validator_core.py`).
+
 Every NEW title is spell-checked on the draft with the checker finalize runs (`typo_check.py`): a suspect word turns
 the title amber and one WARN names the product, the word and what it may be. Nothing is corrected and nothing fails.
 A real word that is wrong in our titles ('Tongs' for 'Thongs') passes any dictionary: add it to

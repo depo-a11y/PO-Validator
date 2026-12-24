@@ -3389,7 +3389,19 @@ MUTANTS += [   # sheet drop_tail: a style printed with the row's own colour appe
 
 
 MUTANTS += [   # a general Type the store has split or sorted again is never written on a NEW line
-    ("oc/resolve.py", '    return {" ".join(w[:n]) for w in (t.split(" ") for t in types) for n in range(1, len(w))} & types',
+    ("validator_core.py", '    general = {t: sub_category(t, tag_lookup) for t in df["Type"].unique()}\n    df["Metafield: custom.sub_category [single_line_text_field]"] = df["Type"].map(general)\n', '',
+     "split Types: Farfetch sent the subtype"),
+    ("validator_core.py", 'len(g.split()) > 2 and ptype.startswith', 'ptype.startswith', "split Types: a two-word general empties the sub_category"),
+    ("validator_core.py", 'ptype.startswith(g + " ")), key=len', 'ptype.startswith(g)), key=len',
+     "split Types: a general word inside another"),
+    ("validator_core.py", '    general = {t: sub_category(t, tag_lookup) for t in df["Type"].unique()}\n',
+     '    general = {t: sub_category(t, tag_lookup).title() for t in df["Type"].unique()}\n', "split Types: sub_category in another case"),
+    ("validator_core.py", '].apply(split_t)\n', '].apply(lambda t: split_t(next((g for g in split_types(tag_lookup) if t.startswith(g + " ")), t)))\n',
+     "split Types: the size scale read from the cut word"),
+    ("validator_core.py", 'general = min((g for g', 'general = max((g for g', "split Types: a subtype split again keeps the middle word"),
+    ("oc/finalize.py", 'if s != core.sub_category(t, tags)})', 'if s not in " ".join(t.split()[2:])})', "split Types: a part of the Type passes as sub_category"),
+    ("oc/finalize.py", 'if s != core.sub_category(t, tags)})', 'if s != " ".join(t.split()[2:])})', "split Types: finalize asks for the subtype"),
+    ("validator_core.py", '    return {" ".join(w[:n]) for w in (t.split(" ") for t in types) for n in range(1, len(w))} & types',
      '    return set()', "split Types: no family is split"),
     ("oc/resolve.py", '        if t in self.split or (t in RESORTED and not live):', '        if t in self.split:',
      "split Types: an archived PUMPS or a past PO's counts"),

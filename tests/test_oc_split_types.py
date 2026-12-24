@@ -4,13 +4,17 @@ table. A subtype a sibling carries is taken; nothing else is guessed, and the ce
 Synthetic catalog and past POs, no real data."""
 import csv
 
+import pandas as pd
 import pytest
 
-from oc import catalog as catm, history as histm
+import validator_core as core
+
+from oc import catalog as catm, finalize, history as histm
 from oc.draft import TYPE_FALLBACK_CHECK, build
+from oc.finalize import SUB_CATEGORY_CHECK
 from oc.resolve import RESORTED, Resolver, split_types
 from test_oc_draft_brand_rules import SI, _line, _product
-from test_oc_tool import CAT_COLS, _hist, _tags
+from test_oc_tool import BRAND, CAT_COLS, _finalize_po, _hist, _merge_po, _split_rows, _tags, _write_catalog, catalog_path  # noqa: F401
 
 BOOTS, ANKLE, HEELED = "WOMEN SHOES BOOTS", "WOMEN SHOES BOOTS ANKLE", "WOMEN SHOES BOOTS HEELED"
 DRESS, MIDI, PUMPS, SLING = ("WOMEN CLOTHING DRESSES", "WOMEN CLOTHING DRESSES MIDI", "WOMEN SHOES PUMPS",
@@ -256,3 +260,43 @@ def test_the_fallback_warning_never_denies_a_sibling_it_passed_over(tmp_path, ke
     (c,) = [c for c in checks if c["Check"] == TYPE_FALLBACK_CHECK]
     assert {r["Type"] for r in rows} == {MIDI} and c["Result"] == "WARN"
     assert ("Test Item 0 in Black" in c["Detail"]) is kept and ("No sibling carries a Type" in c["Detail"]) is not kept
+
+
+SUB = "Metafield: custom.sub_category [single_line_text_field]"
+
+
+def _boot_po(tmp_path):
+    path = _finalize_po(tmp_path)
+    df = pd.read_excel(path)
+    df["Type"] = "MEN SHOES BOOTS ANKLE"
+    df.to_excel(path, index=False)
+    return path
+
+
+def test_finalize_sends_farfetch_the_general_word_on_new_rows(catalog_path, tmp_path):
+    checks = finalize.run(_boot_po(tmp_path), BRAND, catm.load(catalog_path), str(tmp_path / "x-"))
+    (c,) = [c for c in checks if c["Check"] == SUB_CATEGORY_CHECK]
+    assert c["Result"] == "PASS" and not [c for c in checks if c["Result"] == "FAIL"], checks
+    out = pd.read_excel(tmp_path / "x-PU-new.xlsx")
+    assert set(out[SUB]) == {"BOOTS"} and set(out["Type"]) == {"MEN SHOES BOOTS ANKLE"}
+    assert all("MEN SHOES BOOTS ANKLE" in t.split(", ") and "ANKLE" in t.split(", ") for t in out["Tags"])
+
+
+@pytest.mark.parametrize("value", ["BOOTS ANKLE", "Boots", "ANKLE", "SNEAKERS", ""])
+def test_finalize_fails_any_other_sub_category(catalog_path, tmp_path, monkeypatch, value):
+    gate = core.run_gate
+
+    def other(df, **kw):
+        df, errors, typos = gate(df, **kw)
+        return df.assign(**{SUB: value}), errors, typos
+    monkeypatch.setattr(core, "run_gate", other)
+    checks = finalize.run(_boot_po(tmp_path), BRAND, catm.load(catalog_path), str(tmp_path / "x-"))
+    (c,) = [c for c in checks if c["Check"] == SUB_CATEGORY_CHECK]
+    assert c["Result"] == "FAIL" and c["Detail"] == "MEN SHOES BOOTS ANKLE"
+
+
+def test_no_merge_sheet_writes_a_sub_category(tmp_path):
+    cat = catm.load(_write_catalog(tmp_path / "c.csv", _split_rows()))
+    finalize.run(_merge_po(tmp_path), BRAND, cat, str(tmp_path / "x-"))
+    sheets = sorted(p for p in tmp_path.glob("x-PU-merge*.xlsx"))
+    assert len(sheets) >= 3 and not [p.name for p in sheets for c in pd.read_excel(p).columns if "sub_category" in c]

@@ -11,8 +11,8 @@ column is "Metafield: title_tag [string]", and generate_all_tags appends to the
 shared lookup list.
 
 split_t is main's b2a7c9e version, at module level so app.split_t (re-exported)
-and test_sub_category.py reach it: sub_category is the whole remainder of Type
-after gender and category.
+and test_sub_category.py reach it: the whole remainder of Type after gender and
+category. sub_category() then cuts a split family's subtype to its general word.
 """
 import os
 import re
@@ -320,6 +320,23 @@ def split_t(val):
     return pd.Series([p[0], p[1], " ".join(p[2:])]) if len(p) >= 3 else pd.Series(["", "", ""])
 
 
+def split_types(types):
+    """The general Types the store has split: those another registered Type goes on from ('WOMEN SHOES BOOTS' once
+    'WOMEN SHOES BOOTS ANKLE' is there). A Type meant to stay beside others is named beside them, not above them
+    ('... T-SHIRTS SHORT SLEEVE' has no '... T-SHIRTS')."""
+    types = set(types)
+    return {" ".join(w[:n]) for w in (t.split(" ") for t in types) for n in range(1, len(w))} & types
+
+
+def sub_category(ptype, types):
+    """custom.sub_category of a NEW row, the category Farfetch is sent: the Type after gender and category, cut back to
+    the general word when the Type is a subtype of a split family ('WOMEN CLOTHING DRESSES MIDI' -> 'DRESSES'), as the
+    live products of that family carry it (Colwyn 2026-12-24: "Keep general"). `types`: the registered Types."""
+    ptype = " ".join(str(ptype).split())
+    general = min((g for g in split_types(types) if len(g.split()) > 2 and ptype.startswith(g + " ")), key=len, default=ptype)
+    return split_t(general).iloc[2]
+
+
 def run_transformations(df, template_file=EXPECTED_TAGS):
     """Handles formatting, SKU/Season/Sale syncs, and Inventory auto-fill."""
     tag_lookup = load_tag_lookup(template_file)
@@ -337,7 +354,10 @@ def run_transformations(df, template_file=EXPECTED_TAGS):
 
     df[["Metafield: custom.gender [single_line_text_field]", "Metafield: custom.category [single_line_text_field]", "Metafield: custom.sub_category [single_line_text_field]"]] = df["Type"].apply(split_t)
 
+    # The size scale reads the whole Type (DRESSES DENIM is on the jeans scale), so it comes before the cut.
     df["Metafield: custom.size_scale [single_line_text_field]"] = df.apply(assign_size_scale, axis=1)
+    general = {t: sub_category(t, tag_lookup) for t in df["Type"].unique()}
+    df["Metafield: custom.sub_category [single_line_text_field]"] = df["Type"].map(general)
 
     for col in INVENTORY_COLS:
         df[col] = 0

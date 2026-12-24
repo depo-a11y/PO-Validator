@@ -82,6 +82,49 @@ def test_sub_category_is_the_whole_remainder(ptype, sub):
             r["Metafield: custom.sub_category [single_line_text_field]"]) == (ptype.split()[0], ptype.split()[1], sub)
 
 
+SUB, SCALE = "Metafield: custom.sub_category [single_line_text_field]", "Metafield: custom.size_scale [single_line_text_field]"
+
+
+@pytest.mark.parametrize("ptype, sub", [
+    ("WOMEN CLOTHING DRESSES MIDI", "DRESSES"), ("WOMEN CLOTHING DRESSES", "DRESSES"),
+    ("MEN SHOES BOOTS LACE-UP", "BOOTS"), ("WOMEN SHOES BOOTS KNEE-HIGH", "BOOTS"),
+    ("WOMEN SHOES SANDALS THONG", "SANDALS"), ("WOMEN SHOES HEELS HIGH", "HEELS HIGH"),
+    ("WOMEN ACCS HATS BUCKET", "HATS BUCKET"), ("WOMEN SHOES MULES", "MULES")])
+def test_a_subtype_of_a_split_family_sends_farfetch_the_general_word(ptype, sub):
+    """Farfetch gets the word its live dresses, boots and sandals already carry (Colwyn 2026-12-24: "Keep general");
+    Type and tags stay specific."""
+    r = core.run_transformations(_sheet(Type=ptype)).iloc[0]
+    assert (r[SUB], r["Type"]) == (sub, ptype) and ptype in r["Tags"].split(", ")
+
+
+def test_the_sub_category_follows_the_registered_types_not_a_list():
+    skirt = "WOMEN CLOTHING SKIRTS"
+    assert core.sub_category(skirt + " MIDI", {skirt, skirt + " MIDI"}) == "SKIRTS"
+    assert core.sub_category(skirt + " MIDI", {skirt + " MIDI"}) == "SKIRTS MIDI"
+    assert core.sub_category(skirt + "UITS", {skirt, skirt + " MIDI"}) == "SKIRTSUITS"
+    assert core.sub_category(skirt + " MIDI SLIT", {skirt, skirt + " MIDI", skirt + " MIDI SLIT"}) == "SKIRTS"
+    assert core.sub_category("WOMEN SHOES MULES", {"WOMEN SHOES", "WOMEN SHOES MULES"}) == "MULES"
+    assert core.sub_category("WOMEN SHOES", {"WOMEN SHOES", "WOMEN SHOES MULES"}) == ""
+
+
+def test_every_other_type_keeps_the_whole_remainder_and_every_size_scale_is_the_types_own():
+    """The size scale reads the whole Type ('DRESSES DENIM' is on the jeans scale), whatever Farfetch is sent."""
+    tags = [t for t in core.load_tag_lookup(core.EXPECTED_TAGS) if len(str(t).split()) > 2]
+    sizes = ["OS", "XS", "M", "XXL", "3", "7.5", "12", "25", "27", "30", "34", "38", "40", "42", "46", "52", "85", "TU"]
+    df = core.run_transformations(pd.concat([_sheet(**{"Type": t, "Option2 Value": s}) for t in tags for s in sizes],
+                                            ignore_index=True))
+    cut = set()
+    for _, r in df.iterrows():
+        gender, category, whole = core.split_t(r["Type"])
+        assert r[SCALE] == core.assign_size_scale({**r, SUB: whole}), r["Type"]
+        if r[SUB] != whole:
+            cut.add(r["Type"])
+            assert whole.startswith(r[SUB] + " ") and f"{gender} {category} {r[SUB]}" in core.split_types(tags)
+    assert cut == {t for t in tags for g in core.split_types(tags) if t.startswith(g + " ")} and len(cut) == 21
+    denim = df[(df["Type"] == "WOMEN CLOTHING DRESSES DENIM") & (df["Option2 Value"] == "38")].iloc[0]
+    assert (denim[SUB], denim[SCALE]) == ("DRESSES", "WOMEN'S JEANS")
+
+
 def test_run_gate_leaves_vendors_to_the_caller():
     """app.py and oc finalize run vendor_check; the gate's own fixed list is gone (tests/test_oc_vendors.py)."""
     core.run_gate(_sheet(Vendor="Maison Margiela"), typo_check=False)

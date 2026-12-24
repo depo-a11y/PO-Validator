@@ -19,6 +19,8 @@ import collections
 import html
 import re
 
+from validator_core import split_types
+
 from .brand import DEFAULT_JOIN_KEY, DEFAULTS, DERIVED, NOT_LIVE, fill_text, prefix_gender, prefix_mark, sku_prefix
 from .cart import style_title
 from .util import cost_currency, iso_currency, norm_code, norm_size, sort_sizes, size_key, title_colour, slug
@@ -102,14 +104,6 @@ RESORTED = {
     "WOMEN ACCS HATS HATS": ("WOMEN ACCS HATS BUCKET",),
     "MEN ACCS HATS HATS": ("MEN ACCS HATS BUCKET", "MEN ACCS HATS CAPS"),
 }
-
-
-def split_types(types):
-    """The general Types the store has split: those another registered Type goes on from ('WOMEN SHOES BOOTS' once
-    'WOMEN SHOES BOOTS ANKLE' is there). A Type meant to stay beside others is named beside them, not above them
-    ('... T-SHIRTS SHORT SLEEVE' has no '... T-SHIRTS')."""
-    types = set(types)
-    return {" ".join(w[:n]) for w in (t.split(" ") for t in types) for n in range(1, len(w))} & types
 
 
 def _became(old, t):

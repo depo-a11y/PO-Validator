@@ -79,6 +79,7 @@ DELIVERY_HEADER = [
 
 ID_COMMAND = "UPDATE"
 VARIANT_COMMAND = "UPDATE"
+SUB_CATEGORY_CHECK = "sub_category = the Type after gender and category, a split family's subtype as its general word"
 MERGE_PRODUCT_COLS = ["ID", "Command", "Tags Command", "Tags", SEASON]
 ROLLBACK_COLS = ["ID", "Command", "Tags Command", "Tags", SEASON]
 VARIANT_COST_COLS = ["Variant ID", "Variant Command", "Variant Cost"]
@@ -354,8 +355,8 @@ def _pu_new(new, brand, catalog, core, out_prefix):
     out.append(dict(Check="Tags = expected_tags[Type] + Vendor + Season (catches the shared-list bug)",
                     Result="FAIL" if off else "PASS", Detail=f"{off} rows differ"))
     sub = "Metafield: custom.sub_category [single_line_text_field]"
-    short = sorted({t for t, s in zip(df["Type"], df[sub]) if s != " ".join(t.split()[2:])})
-    out.append(dict(Check="sub_category = the whole Type after gender and category", Result="FAIL" if short else "PASS",
+    short = sorted({t for t, s in zip(df["Type"], df[sub]) if s != core.sub_category(t, tags)})
+    out.append(dict(Check=SUB_CATEGORY_CHECK, Result="FAIL" if short else "PASS",
                     Detail=", ".join(short) or f"{df[sub].nunique()} values, e.g. " + ", ".join(sorted(df[sub].unique())[:4])))
     by_title = df.groupby("Title")["Metafield: my_fields.manufacture_code"].nunique()
     multi = list(by_title[by_title > 1].index)
