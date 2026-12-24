@@ -161,6 +161,12 @@ class TestWrongWords:
         assert words(checker.check("Wedge Tongs H75 in Black")) == ["Tongs"]
         assert checker.check("Wedge Thongs H75 in Black") == [] and checker.check("Tongue Sneaker in White") == []
 
+    def test_tshirt_is_given_our_spelling_not_shirt(self):
+        checker = typo_check.default_checker()
+        got = [(s.word, s.suggestion) for s in checker.check("Asym Tshirt Cotton / Two TSHIRTS")]
+        assert got == [("Tshirt", "T-Shirt"), ("TSHIRTS", "T-Shirts")]
+        assert checker.check("Asym T-Shirt Cotton in White") == [] and checker.check("Asym T-shirts") == []
+
     def test_a_malformed_line_is_refused(self, tmp_path):
         p = tmp_path / "w.txt"
         p.write_text("# a comment\ntongs -> thongs\n\ntong thong\n")
@@ -169,4 +175,4 @@ class TestWrongWords:
 
     def test_the_report_says_it_is_on_the_list_not_a_catalog_count(self):
         (row,) = validate_typos(pd.DataFrame([{"Title": "Wedge Tongs in Black", "Variant SKU": "Z1"}]))
-        assert row["Suggestion"] == "thongs" and "real word" in row["Details"] and "typo_wrong_words.txt" in row["Details"]
+        assert row["Suggestion"] == "thongs" and "wrong in our titles" in row["Details"] and "typo_wrong_words.txt" in row["Details"]

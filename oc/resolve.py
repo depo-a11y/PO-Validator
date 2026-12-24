@@ -91,10 +91,17 @@ def vote_key(brand):
     return key
 
 
-# General Types whose products were sorted again into Types named beside them, not under them (PUMPS into HEELS,
-# MULES and SLINGBACKS; FLATS into BALLERINAS; HATS into BUCKET and CAPS), so expected_tags cannot tell. The name is
-# still right for some products: a live one carrying it was looked at, an ARCHIVED one or a past PO was not.
-RESORTED = frozenset({"WOMEN SHOES PUMPS", "WOMEN SHOES FLATS", "WOMEN ACCS HATS HATS", "MEN ACCS HATS HATS"})
+# General Types whose products were sorted again into Types named beside them, not under them, so expected_tags
+# cannot tell: each with what its products became (the 2026-12-22/23 retype; 'HEELS' stands for every HEELS subtype).
+# The name is still right for some products: a live one carrying it was looked at, an ARCHIVED one or a past PO was not.
+RESORTED = {
+    "WOMEN SHOES PUMPS": ("WOMEN SHOES HEELS", "WOMEN SHOES MULES", "WOMEN SHOES SLINGBACKS", "WOMEN SHOES MARY JANE",
+                          "WOMEN SHOES BALLERINAS", "WOMEN SHOES SANDALS HEELED", "WOMEN SHOES SANDALS THONG"),
+    "WOMEN SHOES FLATS": ("WOMEN SHOES BALLERINAS", "WOMEN SHOES MULES", "WOMEN SHOES SLINGBACKS",
+                          "WOMEN SHOES MARY JANE", "WOMEN SHOES SANDALS FLAT", "WOMEN SHOES SANDALS THONG"),
+    "WOMEN ACCS HATS HATS": ("WOMEN ACCS HATS BUCKET",),
+    "MEN ACCS HATS HATS": ("MEN ACCS HATS BUCKET", "MEN ACCS HATS CAPS"),
+}
 
 
 def split_types(types):
@@ -105,11 +112,10 @@ def split_types(types):
     return {" ".join(w[:n]) for w in (t.split(" ") for t in types) for n in range(1, len(w))} & types
 
 
-def _type_group(t):
-    """What a Type is, whatever its subtype: all WOMEN SHOES together (a pump may now be a mule), else the first
-    three words (WOMEN CLOTHING DRESSES)."""
-    w = t.split(" ")
-    return w[:2] if w[1:2] == ["SHOES"] else w[:3]
+def _became(old, t):
+    """Whether a product on the old general Type may be a `t` now: a subtype of it, or for a RESORTED one the Type
+    itself or one its products were sorted into. A boot is never a sneaker because both are shoes."""
+    return any((t + " ").startswith(k + " ") for k in (old, *RESORTED.get(old, ())))
 
 
 class Resolver:
@@ -121,6 +127,7 @@ class Resolver:
         self.types = set(t for t in tag_lookup if t and t != "nan")
         self.split = split_types(self.types)
         self.type_was = {}                 # code -> the split or re-sorted general Type its evidence still carries
+        self.type_was_why = {}             # code -> what said so: the sibling, past PO, vote or table line
         self._old = None                   # (that Type, what said it), the first the running product_type passed over
         self.type_fallbacks = []           # (code, the Type taken, why): a Type no live or past-PO sibling gave
         self.type_disputes = []            # (code, level label, the Types siblings carry, the Type taken, its season)
@@ -368,22 +375,25 @@ class Resolver:
 
     def product_type(self, code, product_class, gender):
         """(Type, source, why) of a NEW line. Evidence on an old general Type (_usable) is passed over, and what is
-        found after it must be the same kind of thing (_type_group), else the cell is blank with the old Type named
+        found after it must be what such a product may be now (_became), else the cell is blank with the old Type named
         (Colwyn: "leave empty if unsure")."""
         self._old = None
         t, src, why = self._product_type(code, product_class, gender)
-        if t and (self._old is None or _type_group(t) == _type_group(self._old[0])):
+        if t and (self._old is None or _became(self._old[0], t)):
             if self._fell_back:
+                if self._old:
+                    why = f"{why}; {self._old[1]}"
                 self.type_fallbacks.append((code, t, why))
             return t, src, why
         if self._old is None:
             return t, src, why
         old, what = self._old
         self.type_was[code] = old
+        self.type_was_why[code] = what
         subs = sorted(x[len(old) + 1:] for x in self.types if x.startswith(old + " "))
         said = f"the store has split it into {', '.join(subs)}" if subs else "its products were sorted again"
         return "", "guess", (f"left blank for the buyer: {what}, and {said}"
-                             + (f"; {why} says {t}, another kind of product" if t else ""))
+                             + (f"; {why} says {t}, which a product on {old} may not be" if t else ""))
 
     def _product_type(self, code, product_class, gender):
         self._fell_back = False

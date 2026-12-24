@@ -7,7 +7,7 @@ import csv
 import pytest
 
 from oc import catalog as catm, history as histm
-from oc.draft import build
+from oc.draft import TYPE_FALLBACK_CHECK, build
 from oc.resolve import RESORTED, Resolver, split_types
 from test_oc_draft_brand_rules import SI, _line, _product
 from test_oc_tool import CAT_COLS, _hist, _tags
@@ -51,7 +51,7 @@ def test_the_split_families_come_from_the_registered_types():
     assert split_types(["WOMEN CLOTHING SKIRTS", "WOMEN CLOTHING SKIRTS MIDI", "WOMEN CLOTHING HOODIES",
                         "WOMEN CLOTHING HOODIESLEEVES", "MEN CLOTHING SKIRTS"]) == {"WOMEN CLOTHING SKIRTS"}
     assert "WOMEN CLOTHING T-SHIRTS SHORT SLEEVE" not in split_types(_tags())
-    assert RESORTED <= set(_tags()) and not RESORTED & split_types(_tags())
+    assert set(RESORTED) <= set(_tags()) and not set(RESORTED) & split_types(_tags())
 
 
 def test_a_type_splits_when_its_first_subtype_is_registered(tmp_path):
@@ -96,10 +96,57 @@ def test_an_old_type_is_passed_over_for_a_subtype_further_out(tmp_path):
 
 
 def test_what_follows_an_old_type_must_be_of_its_family(tmp_path):
-    """An archived boot, then a same-style hoodie or a family of sneakers: not evidence for a dress or for a boot."""
+    """An archived boot or dress, then a same-style hoodie or a men's boot: not evidence for either."""
     assert _type(_R(tmp_path, [("Z600001ZP001 ZC001", BOOTS, "Archived"), ("Z600001ZP002 ZC001", HOODIE)]))[0] == ""
     assert _type(_R(tmp_path, [("Z600001ZP001 ZC001", DRESS), ("Z600001ZP002 ZC001", HOODIE)]))[0] == ""
     assert _type(_R(tmp_path, [("Z600001ZP001 ZC001", BOOTS), ("Z600001ZP002 ZC001", "MEN SHOES BOOTS ANKLE")]))[0] == ""
+
+
+LOAFER, SANDALS, THONG, MULE = ("WOMEN SHOES LOAFERS", "WOMEN SHOES SANDALS", "WOMEN SHOES SANDALS THONG",
+                                "WOMEN SHOES MULES")
+SIB = "Z600001ZP001 ZC001"
+HATS, CAPS, BEANIE, BUCKET = (f"MEN ACCS HATS {x}" for x in ("HATS", "CAPS", "BEANIES", "BUCKET"))
+
+
+@pytest.mark.parametrize("carrier", ["live", "archived", "past PO"])
+@pytest.mark.parametrize("answer", ["vote", "table", "sibling"])
+@pytest.mark.parametrize("old, other", [
+    (BOOTS, SNEAKER), (BOOTS, LOAFER), (BOOTS, THONG), (SANDALS, SNEAKER), (SANDALS, MULE), (PUMPS, SNEAKER),
+    (PUMPS, HEELED), ("WOMEN SHOES FLATS", LOAFER), (HATS, BEANIE), (DRESS, HOODIE), (DRESS, "WOMEN CLOTHING TOPS POLO")])
+def test_another_kind_never_follows_a_sibling_on_an_old_type(tmp_path, carrier, answer, old, other):
+    """A boot whose sibling says only BOOTS is no sneaker because its style family is mostly sneakers, or because
+    the brand table maps its class there: blank, with the sibling named (review 2026-12-24-buyer-3)."""
+    if carrier == "live" and old in RESORTED:
+        pytest.skip("a live PUMPS stands")
+    assert other in _tags()
+    products = [] if carrier == "past PO" else [(SIB, old, "Active" if carrier == "live" else "Archived", "Test Old in Black")]
+    past = [(SIB, old)] if carrier == "past PO" else []
+    if answer == "vote":
+        products += [(f"Z60000{i}ZP001 ZC001", other) for i in range(2, 9)]
+    if answer == "sibling":
+        products += [("Z600001ZP002 ZC001", other)]
+    table = {"ITEM": other} if answer == "table" else {}
+    gender = old.split()[0]
+    R = _R(tmp_path, products, past, product_class_types=table)
+    t, src, why = _type(R, gender=gender)
+    named = "Test Past in Black" if carrier == "past PO" else "Test Old in Black"
+    assert (t, src) == ("", "guess") and old in why and named in why
+    assert R.type_was[NEW] == old and R.type_fallbacks == []
+    alone = _R(tmp_path, [p for p in products if p[0] != SIB], product_class_types=table)
+    assert _type(alone, gender=gender)[0] == (other if answer != "vote" or other not in (THONG, HEELED) else "")
+
+
+@pytest.mark.parametrize("old, dest", [(PUMPS, "WOMEN SHOES HEELS KITTEN"), (PUMPS, MULE), (PUMPS, PUMPS),
+                                       ("WOMEN SHOES FLATS", "WOMEN SHOES BALLERINAS"), (HATS, CAPS), (HATS, BUCKET)])
+def test_a_resorted_type_may_become_what_its_products_became(tmp_path, old, dest):
+    R = _R(tmp_path, [(SIB, old, "Archived", "Test Old in Black")], product_class_types={"ITEM": dest})
+    t, _, why = _type(R, gender=old.split()[0])
+    assert t == dest and "Test Old in Black" in why and f"old Type {old}" in why
+    assert R.type_fallbacks == [(NEW, dest, why)]   # the WARN names the sibling passed over
+
+
+def test_every_resorted_destination_is_registered():
+    assert all(any((t + " ").startswith(d + " ") for t in _tags()) for ds in RESORTED.values() for d in ds)
 
 
 def test_the_family_vote_never_gives_an_old_type_and_keeps_counting_it(tmp_path):
@@ -197,4 +244,15 @@ def test_the_draft_leaves_the_type_blank_names_it_and_keeps_the_sku_prefix(tmp_p
     rows, why, checks, _ = build(docs, brand, _cat(tmp_path, ("Z600001ZP001 ZC001", BOOTS)), _hist(), _tags())
     assert {r["Type"] for r in rows} == {""} and all(r["Variant SKU"].startswith("ZW") for r in rows)
     (c,) = [c for c in checks if c["Check"] == "NEW Type left blank: the store split or re-sorted it"]
-    assert c["Result"] == "WARN" and NEW in c["Detail"] and BOOTS in c["Detail"]
+    assert c["Result"] == "WARN" and NEW in c["Detail"] and BOOTS in c["Detail"] and "Test Item 0 in Black" in c["Detail"]
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_the_fallback_warning_never_denies_a_sibling_it_passed_over(tmp_path, kept):
+    docs = [dict(doc="9001", collection="X", gender="WOMEN", total_qty=1, net=100.0, currency="EUR", label="X",
+                 lines=[dict(_line(1, "Z600001", "ZP001", "ZC009", "MIDI DRESS", "BLACK"))])]
+    cat = _cat(tmp_path, (SIB if kept else "Z700001ZP001 ZC001", DRESS, "Archived"))
+    rows, _, checks, _ = build(docs, dict(SI, product_class_types={"MIDI DRESS": "CLOTHING DRESSES MIDI"}), cat, _hist(), _tags())
+    (c,) = [c for c in checks if c["Check"] == TYPE_FALLBACK_CHECK]
+    assert {r["Type"] for r in rows} == {MIDI} and c["Result"] == "WARN"
+    assert ("Test Item 0 in Black" in c["Detail"]) is kept and ("No sibling carries a Type" in c["Detail"]) is not kept

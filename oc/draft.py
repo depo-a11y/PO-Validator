@@ -853,17 +853,18 @@ def _dedupe_titles(pending, R, brand, checks):
 
 def _type_fallback_rows(R):
     """WARN naming each NEW product whose Type no live or past-PO sibling gave, with the Type taken and how."""
+    old = any(" is on the old Type " in why for _, _, why in R.type_fallbacks)   # a sibling was passed over
     return [dict(Check=TYPE_FALLBACK_CHECK, Result="WARN",
                  Detail=f"{len(R.type_fallbacks)} NEW product(s): " + "; ".join(
                      f"{code}: {t} ({why})" for code, t, why in sorted(R.type_fallbacks))
-                        + ". No sibling carries a Type: check each")] if R.type_fallbacks else []
+                        + (". Check each" if old else ". No sibling carries a Type: check each"))] if R.type_fallbacks else []
 
 
 def _type_was_rows(R):
     """WARN naming each NEW product left without a Type because its evidence says only a split or re-sorted one."""
     return [dict(Check=TYPE_WAS_CHECK, Result="WARN",
                  Detail=f"{len(R.type_was)} NEW product(s): " + "; ".join(
-                     f"{code}: {t}" for code, t in sorted(R.type_was.items()))
+                     f"{code}: {R.type_was_why[code]}" for code in sorted(R.type_was))
                         + ". Pick the subtype for each")] if R.type_was else []
 
 

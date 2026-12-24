@@ -1,5 +1,7 @@
-# Real words that are wrong in our titles. The typo checker passes any dictionary word, so these are listed by hand.
-# One per line, lowercase: wrong -> right. Whole words only: "tongs" never touches "tongue".
+# Words that are wrong in our titles and that the typo checker passes (a dictionary word) or gives the wrong fix for.
+# One per line: wrong -> right, the right one as we write it. Whole words only: "tongs" never touches "tongue".
 # Add a pair only after checking that no live product uses the wrong word correctly.
 tongs -> thongs
 tong -> thong
+tshirt -> T-Shirt
+tshirts -> T-Shirts

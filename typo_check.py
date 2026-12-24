@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parent
 VOCAB_FILE = REPO / "typo_vocab.json"
 DICTIONARY_FILE = REPO / "words_en.txt.gz"
 ALLOWLIST_FILE = REPO / "typo_allowlist.txt"
-WRONG_WORDS_FILE = REPO / "typo_wrong_words.txt"   # real words that are wrong in our titles
+WRONG_WORDS_FILE = REPO / "typo_wrong_words.txt"   # words wrong in our titles, with our spelling
 
 # Columns carrying customer-facing prose.
 TEXT_COLUMNS = [
@@ -78,7 +78,7 @@ class TypoChecker:
         self.vocab = vocab
         self.dictionary = dictionary
         self.allowlist = allowlist
-        self.wrong = wrong or {}   # {real word: the word it is wrong for}
+        self.wrong = wrong or {}   # {word, lowercase: our spelling}
 
     def is_known_word(self, lowered):
         """True when the word is ordinary English.
@@ -138,9 +138,12 @@ def _load_lines(path):
 def load_wrong_words(path):
     """{wrong: right} from 'tongs -> thongs' lines; a line that is not one raises, so no entry is dropped unseen."""
     out = {}
-    for line in _load_lines(path):
+    for line in filter(None, map(str.strip, path.read_text(encoding="utf-8").splitlines())):
+        if line.startswith("#"):
+            continue
         wrong, arrow, right = (part.strip() for part in line.partition("->"))
-        if not (wrong and arrow and right) or not (tokenize(wrong) == [wrong] and tokenize(right) == [right]):
+        wrong = wrong.lower()
+        if tokenize(wrong) != [wrong] or "-".join(tokenize(right)) != right or not right:
             raise ValueError(f"{path.name}: '{line}' is not '<wrong word> -> <right word>'")
         out[wrong] = right
     return out
@@ -168,7 +171,7 @@ def default_checker():
 def describe_suspect(s):
     """The one sentence a report says about a suspect."""
     if s.listed:
-        return f"'{s.word}' is a real word but wrong in our titles: '{s.suggestion}' ({WRONG_WORDS_FILE.name})"
+        return f"'{s.word}' is wrong in our titles: '{s.suggestion}' ({WRONG_WORDS_FILE.name})"
     return f"'{s.word}' (x{s.count} in catalog) looks like '{s.suggestion}' (x{s.suggestion_count})"
 
 

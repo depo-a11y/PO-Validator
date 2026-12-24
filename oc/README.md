@@ -229,9 +229,9 @@ new title still comes from the catalog (same style+fabric, then same style), els
 A general Type the store has split is never written on a NEW row. Which ones are split comes from
 `expected_tags.xlsx` itself: `WOMEN SHOES BOOTS` is split once `WOMEN SHOES BOOTS ANKLE` has a row, so a new subtype
 needs only its row and its item noun (`oc/describe.py`). A live product, an ARCHIVED one, a past PO, the family vote
-or a brand table still on the general Type is passed over, and the next evidence is taken only when it is the same
-kind of product; the family vote never picks a
-subtype. With nothing left, the cell is blank and a WARN names the old Type and the subtypes to choose from. The
+or a brand table still on the general Type is passed over, and the next evidence is taken only when such a product
+may be that Type now: a subtype of it, or for a `RESORTED` one what its products became. A boot is never a sneaker
+because its style family is mostly sneakers. The family vote never picks a subtype. With nothing left, the cell is blank and a WARN names the product still on the old Type. The
 SKU prefix and the size run still come from the old Type. A family sorted into Types named beside it (PUMPS into
 HEELS, MULES and SLINGBACKS) cannot be told from the file: it is listed in `RESORTED` (`oc/resolve.py`), and there
 only a product still live under the old name counts.
@@ -239,7 +239,7 @@ only a product still live under the old name counts.
 Every NEW title is spell-checked on the draft with the checker finalize runs (`typo_check.py`): a suspect word turns
 the title amber and one WARN names the product, the word and what it may be. Nothing is corrected and nothing fails.
 A real word that is wrong in our titles ('Tongs' for 'Thongs') passes any dictionary: add it to
-`typo_wrong_words.txt`.
+`typo_wrong_words.txt`. A word the checker would correct wrongly ('Tshirt' to 'shirt') goes there too, with our spelling.
 
 Never from the cart: quantities and wholesale. Its Sugg. Retail is a NEW product's price only when nonzero and the
 cart's Currency is AUD (OTB sends 0, in EUR), and a Wholesale that differs from the OC is an INFO check. Coverage checks: OC codes not in the cart and cart codes not on the OC
