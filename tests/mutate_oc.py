@@ -3420,6 +3420,21 @@ MUTANTS += [   # a general Type the store has split or sorted again is never wri
 ]
 
 
+MUTANTS += [   # suspect words of a NEW title are named on the draft; real words wrong in our titles are listed
+    ("typo_check.py", '            if lowered in self.wrong and lowered not in seen:', '            if False:', "title typos: the wrong-word list not read"),
+    ("typo_check.py", '                seen.add(lowered)\n                right', '                right', "title typos: a listed word named twice"),
+    ("typo_check.py", '    wrong = load_wrong_words(WRONG_WORDS_FILE)', '    wrong = {}', "title typos: the shipped list not loaded"),
+    ("typo_check.py", '            raise ValueError(f"{path.name}', '            continue\n            raise ValueError(f"{path.name}', "title typos: a malformed line dropped unseen"),
+    ("typo_check.py", '    if s.listed:', '    if False:', "title typos: a listed word explained by a catalog count"),
+    ("oc/draft.py", '    housestyle.mark_title_typos(pending, checks)', '    pass', "title typos: never run on a draft"),
+    ("oc/housestyle.py", '            n["title"] = [n["title"][0], src, f"{n[\'title\'][2]}; spelling? {said}"]', '            pass', "title typos: the title cell not shaded"),
+    ("oc/housestyle.py", '            src = worse("rule", n["title"][1]) if n.get("ai") else worse(n["title"][1], "rule")   # AI\'s on a tie\n            n["title"] = [n["title"][0], src, f"{n[\'title\'][2]}; spelling?',
+     '            src = "guess"\n            n["title"] = [n["title"][0], src, f"{n[\'title\'][2]}; spelling?', "title typos: a suspect turns the title red"),
+    ("oc/housestyle.py", 'Detail=f"NEW titles not checked: {e}"))', 'Detail="") if False else checks.pop())', "title typos: a missing vocabulary not said"),
+    ("oc/housestyle.py", 'checks.append(dict(Check=TITLE_TYPO_CHECK, Result="WARN",\n', 'checks.append(dict(Check=TITLE_TYPO_CHECK, Result="FAIL",\n', "title typos: a suspect fails the draft"),
+]
+
+
 def digest(p):
     return hashlib.md5(p.read_bytes()).hexdigest()
 

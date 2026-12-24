@@ -235,6 +235,11 @@ SKU prefix and the size run still come from the old Type. A family sorted into T
 HEELS, MULES and SLINGBACKS) cannot be told from the file: it is listed in `RESORTED` (`oc/resolve.py`), and there
 only a product still live under the old name counts.
 
+Every NEW title is spell-checked on the draft with the checker finalize runs (`typo_check.py`): a suspect word turns
+the title amber and one WARN names the product, the word and what it may be. Nothing is corrected and nothing fails.
+A real word that is wrong in our titles ('Tongs' for 'Thongs') passes any dictionary: add it to
+`typo_wrong_words.txt`.
+
 Never from the cart: quantities and wholesale. Its Sugg. Retail is a NEW product's price only when nonzero and the
 cart's Currency is AUD (OTB sends 0, in EUR), and a Wholesale that differs from the OC is an INFO check. Coverage checks: OC codes not in the cart and cart codes not on the OC
 (INFO, with counts), and a cart sharing no code with the OC is a FAIL (wrong cart).

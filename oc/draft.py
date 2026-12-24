@@ -573,6 +573,7 @@ def build(docs, brand, catalog, history, tag_lookup, cart=None, prior_prices=Non
     checks += _placeholder_body_rows(pending) + _archived_rows(pending, R) + _type_fallback_rows(R) + _type_dispute_rows(R) + _type_was_rows(R) + _colour_letter_rows(
         pending, R, {norm_code(c) for c in brand.get("colour_codes_confirmed_new") or ()})
     checks += describe.run(pending, R, describer)
+    housestyle.mark_title_typos(pending, checks)   # last: it changes no title, only shades it
     for n in pending:
         l, code, eur = n["l"], n["code"], n["eur"]
         cur["line"] = l

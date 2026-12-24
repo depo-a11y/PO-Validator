@@ -1,0 +1,5 @@
+# Real words that are wrong in our titles. The typo checker passes any dictionary word, so these are listed by hand.
+# One per line, lowercase: wrong -> right. Whole words only: "tongs" never touches "tongue".
+# Add a pair only after checking that no live product uses the wrong word correctly.
+tongs -> thongs
+tong -> thong

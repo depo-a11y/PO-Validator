@@ -137,3 +137,36 @@ class TestShippedData:
     ])
     def test_known_bad_titles_are_caught(self, title, expected):
         assert expected in words(typo_check.default_checker().check(title))
+
+
+class TestWrongWords:
+    """Real words that are wrong in our titles: the dictionary passes them, so they are listed by hand."""
+
+    def test_a_listed_real_word_is_flagged_with_its_fix(self):
+        checker = TypoChecker({"tongs": 40, "tongue": 10}, {"tongs", "tong", "tongue"}, set(),
+                              {"tongs": "thongs", "tong": "thong"})
+        (s,) = checker.check("Wedge Tongs H75 in Black")
+        assert (s.word, s.suggestion, s.listed) == ("Tongs", "thongs", True)
+        assert words(checker.check("TONG Sandal")) == ["TONG"]
+        assert words(checker.check("Tongs Tongs tongs")) == ["Tongs"]
+
+    def test_whole_words_only(self):
+        checker = TypoChecker({}, {"tongs", "tong", "tongue"}, set(), {"tongs": "thongs", "tong": "thong"})
+        assert checker.check("Tongue Tab Tonga Oblong Thongs Thong") == []
+
+    def test_the_shipped_list_has_tongs_and_every_entry_is_a_change(self):
+        checker = typo_check.default_checker()
+        assert checker.wrong["tongs"] == "thongs" and checker.wrong["tong"] == "thong"
+        assert all(k != v and v not in checker.wrong and k == k.lower() for k, v in checker.wrong.items())
+        assert words(checker.check("Wedge Tongs H75 in Black")) == ["Tongs"]
+        assert checker.check("Wedge Thongs H75 in Black") == [] and checker.check("Tongue Sneaker in White") == []
+
+    def test_a_malformed_line_is_refused(self, tmp_path):
+        p = tmp_path / "w.txt"
+        p.write_text("# a comment\ntongs -> thongs\n\ntong thong\n")
+        with pytest.raises(ValueError, match="tong thong"):
+            typo_check.load_wrong_words(p)
+
+    def test_the_report_says_it_is_on_the_list_not_a_catalog_count(self):
+        (row,) = validate_typos(pd.DataFrame([{"Title": "Wedge Tongs in Black", "Variant SKU": "Z1"}]))
+        assert row["Suggestion"] == "thongs" and "real word" in row["Details"] and "typo_wrong_words.txt" in row["Details"]

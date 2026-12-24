@@ -25,6 +25,7 @@ from .util import title_colour
 HEEL_CODES = (30, 50, 60, 80)
 HEEL = re.compile(r"(?i)(?<!\w)(\d+(?:[.,]\d)?)\s?cm(?:\s+heel)?(?!\w)")
 LIVE_TITLE_CHECK = "NEW title is not already an ACTIVE live product's title"
+TITLE_TYPO_CHECK = "NEW title spelling (advisory)"
 
 
 def heel_code(stem):
@@ -86,6 +87,28 @@ def new_title(brand, R, code, title, source, why):
     if not notes:
         return title, source, why
     return (f"{stem} in {colour}" if colour else stem), worse(source, "rule"), f"{why}; {'; '.join(notes)}"
+
+
+def mark_title_typos(pending, checks):
+    """Shade amber, and WARN on, each NEW title with a word the typo checker suspects (typo_check.py, the checker and
+    word lists finalize runs), naming the word and what it may be: one line per product. The title is never changed."""
+    import typo_check
+    try:
+        checker = typo_check.default_checker()
+    except FileNotFoundError as e:
+        checks.append(dict(Check=TITLE_TYPO_CHECK, Result="WARN", Detail=f"NEW titles not checked: {e}"))
+        return
+    hit = []
+    for n in pending:
+        said = "; ".join(typo_check.describe_suspect(s) for s in checker.check(n["title"][0]))
+        if said:
+            src = worse("rule", n["title"][1]) if n.get("ai") else worse(n["title"][1], "rule")   # AI's on a tie
+            n["title"] = [n["title"][0], src, f"{n['title'][2]}; spelling? {said}"]
+            hit.append(f"'{n['title'][0]}' ({n['code']}): {said}")
+    if hit:
+        checks.append(dict(Check=TITLE_TYPO_CHECK, Result="WARN",
+                           Detail=f"{len(hit)} NEW title(s) with a word to check: " + "; ".join(hit)
+                                  + ". A suggestion only: nothing was corrected"))
 
 
 def mark_live_titles(pending, catalog, checks):

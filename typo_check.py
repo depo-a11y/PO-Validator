@@ -19,6 +19,7 @@ REPO = Path(__file__).resolve().parent
 VOCAB_FILE = REPO / "typo_vocab.json"
 DICTIONARY_FILE = REPO / "words_en.txt.gz"
 ALLOWLIST_FILE = REPO / "typo_allowlist.txt"
+WRONG_WORDS_FILE = REPO / "typo_wrong_words.txt"   # real words that are wrong in our titles
 
 # Columns carrying customer-facing prose.
 TEXT_COLUMNS = [
@@ -37,7 +38,7 @@ MIN_RATIO = 4            # ...and this much more common than the suspect
 ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 _TOKEN_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
 
-Suspect = namedtuple("Suspect", "word suggestion count suggestion_count")
+Suspect = namedtuple("Suspect", "word suggestion count suggestion_count listed", defaults=[False])
 
 
 def tokenize(text):
@@ -73,10 +74,11 @@ def is_inflection(word, other):
 
 
 class TypoChecker:
-    def __init__(self, vocab, dictionary, allowlist):
+    def __init__(self, vocab, dictionary, allowlist, wrong=None):
         self.vocab = vocab
         self.dictionary = dictionary
         self.allowlist = allowlist
+        self.wrong = wrong or {}   # {real word: the word it is wrong for}
 
     def is_known_word(self, lowered):
         """True when the word is ordinary English.
@@ -107,6 +109,11 @@ class TypoChecker:
         found, seen = [], set()
         for word in tokenize(text):
             lowered = word.lower()
+            if lowered in self.wrong and lowered not in seen:
+                seen.add(lowered)
+                right = self.wrong[lowered]
+                found.append(Suspect(word, right, self.vocab.get(lowered, 0), self.vocab.get(right, 0), True))
+                continue
             if lowered in seen or len(lowered) < MIN_WORD_LEN:
                 continue
             if lowered in self.allowlist or self.is_known_word(lowered):
@@ -128,6 +135,17 @@ def _load_lines(path):
                 if line.strip() and not line.startswith("#")}
 
 
+def load_wrong_words(path):
+    """{wrong: right} from 'tongs -> thongs' lines; a line that is not one raises, so no entry is dropped unseen."""
+    out = {}
+    for line in _load_lines(path):
+        wrong, arrow, right = (part.strip() for part in line.partition("->"))
+        if not (wrong and arrow and right) or not (tokenize(wrong) == [wrong] and tokenize(right) == [right]):
+            raise ValueError(f"{path.name}: '{line}' is not '<wrong word> -> <right word>'")
+        out[wrong] = right
+    return out
+
+
 @lru_cache(maxsize=1)
 def default_checker():
     """The checker built from the shipped catalog vocabulary.
@@ -143,7 +161,15 @@ def default_checker():
     vocab = json.loads(VOCAB_FILE.read_text())["words"]
     dictionary = _load_lines(DICTIONARY_FILE) if DICTIONARY_FILE.exists() else set()
     allowlist = _load_lines(ALLOWLIST_FILE) if ALLOWLIST_FILE.exists() else set()
-    return TypoChecker(vocab, dictionary, allowlist)
+    wrong = load_wrong_words(WRONG_WORDS_FILE)
+    return TypoChecker(vocab, dictionary, allowlist, wrong)
+
+
+def describe_suspect(s):
+    """The one sentence a report says about a suspect."""
+    if s.listed:
+        return f"'{s.word}' is a real word but wrong in our titles: '{s.suggestion}' ({WRONG_WORDS_FILE.name})"
+    return f"'{s.word}' (x{s.count} in catalog) looks like '{s.suggestion}' (x{s.suggestion_count})"
 
 
 def get_excel_row(index):
@@ -165,7 +191,6 @@ def validate_typos(df, columns=None):
                     "Column": column,
                     "Word": suspect.word,
                     "Suggestion": suspect.suggestion,
-                    "Details": f"'{suspect.word}' (x{suspect.count} in catalog) "
-                               f"looks like '{suspect.suggestion}' (x{suspect.suggestion_count})",
+                    "Details": describe_suspect(suspect),
                 })
     return rows
